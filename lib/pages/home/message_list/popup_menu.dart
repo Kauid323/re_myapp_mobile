@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:myapp_mobile/models/message.dart';
 import 'package:myapp_mobile/net/apis.dart';
-import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
 
 /// 长按消息弹出的操作菜单。
@@ -156,33 +155,6 @@ class PopupMenu extends StatelessWidget {
     }
   }
 
-  /// 按 [ContentType] 生成"引用预览文本"。
-  ///
-  /// 对应反汇编证据见类注释 2026-12-27 条目：TEXT 用 `"昵称:正文"`，
-  /// IMAGE/MARKDOWN/FILE/FORM 用固定占位文案，其它类型没有对应分支、
-  /// 退化成空字符串（和反汇编里这个 switch 的覆盖范围完全一致，没有凭空
-  /// 扩展到 VIDEO/AUDIO 等反汇编没出现过的分支）。
-  static String _buildQuotePreviewText(MessageItem item) {
-    switch (item.contentType) {
-      case ContentType.CONTENT_TYPE_TEXT:
-        // TODO(rebuild): 反汇编能确认是"某个昵称" + ":" + `Content.text`
-        // 两次字符串拼接，但具体昵称取自哪个对象在当前读取范围内无法
-        // 100% 确认是 `item.senderNickname`（最贴合语义的推断），不排除
-        // 实际取的是别的字段。
-        return '${item.senderNickname}:${item.content.text}';
-      case ContentType.CONTENT_TYPE_IMAGE:
-        return '图片消息';
-      case ContentType.CONTENT_TYPE_MARKDOWN:
-        return 'MARKDOWN消息';
-      case ContentType.CONTENT_TYPE_FILE:
-        return '文件消息';
-      case ContentType.CONTENT_TYPE_FORM:
-        return '表单消息';
-      default:
-        return '';
-    }
-  }
-
   /// "引用"操作：记录被引用消息的 id + 预览文本到
   /// `MessageListNotifier.setParentId`，下一条发送的消息会把
   /// `被引用消息 id` 带进 `Content.parent`（真实逻辑见
@@ -191,7 +163,7 @@ class PopupMenu extends StatelessWidget {
   /// 对应反汇编证据见类注释 2026-12-27 条目。
   void _quote(BuildContext context, WidgetRef ref) {
     Navigator.of(context).pop();
-    final String previewText = _buildQuotePreviewText(item);
+    final String previewText = item.quotePreview;
     ref.read(messageListProvider.notifier).setParentId(item.msgId, previewText);
     // 反汇编里这一步之后原始实现还顺手把首页"教学提示"面板的显示状态设成
     // false（`isShowInstructionProvider` 的 `StateController<bool>`），

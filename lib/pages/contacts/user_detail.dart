@@ -33,6 +33,7 @@ import 'package:flutter/material.dart';
 
 import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/home/conversation_detail.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
@@ -131,10 +132,15 @@ class _UserDetailPageState extends State<UserDetailPage> {
   }
 
   void _openChat() {
-    // TODO(rebuild): 反汇编确认这个按钮用了 contacts_chat.png 图标，并且附近有一次
-    // Navigator.push，但目标页面（聊天会话页）不在本任务范围内，这里先用占位提示。
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('聊天页面暂未实现')));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConversationDetailPage(
+          chatId: widget.userId,
+          chatType: ChatType.CT_P2P.value,
+          title: _user.nickname,
+        ),
+      ),
+    );
   }
 
   @override

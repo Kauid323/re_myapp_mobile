@@ -199,18 +199,20 @@ class MessageUnit extends StatelessWidget {
 
     switch (item.contentType) {
       case ContentType.CONTENT_TYPE_TEXT:
-        return bubble(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
+        return Column(
+          crossAxisAlignment: isSelf
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            bubble(
               FengTwemojiSelectableText(
                 item.content.text,
                 style: TextStyle(color: textColor, fontSize: 15),
               ),
-              if (item.content.parent.isNotEmpty) _buildParentMessage(),
-            ],
-          ),
+            ),
+            if (item.content.parent.isNotEmpty) _buildParentMessage(),
+          ],
         );
 
       case ContentType.CONTENT_TYPE_IMAGE:

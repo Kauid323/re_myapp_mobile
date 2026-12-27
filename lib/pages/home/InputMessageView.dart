@@ -147,10 +147,8 @@
 //   （没有任何可观察的行为），直接在本文件头部注释说明即可，不新增死代码。
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:fixnum/fixnum.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -158,14 +156,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:myapp_mobile/common/feng_twemoji.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/models/message.dart';
-import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/home/input_text_controller.dart';
 import 'package:myapp_mobile/proto/common/common.pb.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
-import 'package:myapp_mobile/proto/message.pb.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
 import 'package:myapp_mobile/utils/qiniu.dart';
-import 'package:myapp_mobile/utils/utils.dart';
 
 /// 通知 [InputMessageView] "用户想引用/回复这条消息" 的事件。
 ///
@@ -268,15 +263,15 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   /// 对应反汇编里"点击某条消息的引用/回复操作"这一触发路径（不在本文件范围内，见
   /// [ReplyToMessageEvent] 的说明）；本方法是触发之后、本文件自己负责的那一半。
   void _startReply(MessageItem message) {
+    final MessageListNotifier notifier =
+        ref.read(messageListProvider.notifier);
+    if (notifier.replyToParentId != message.msgId ||
+        notifier.replyToPreviewText.isEmpty) {
+      notifier.setParentId(message.msgId, message.quotePreview);
+    }
     setState(() {
       _replyTarget = message;
     });
-    // TODO(rebuild): setParentId 第二个参数语义不确定，见文件头部第 4 节说明，这里
-    // 传入被引用消息的发送者昵称，是最保守的猜测，不代表已确认的原始语义。
-    ref.read(messageListProvider.notifier).setParentId(
-          message.msgId,
-          message.senderNickname,
-        );
   }
 
   /// 取消引用/回复：清空本地预览状态，并同步清空
@@ -335,7 +330,12 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   /// 完整调用链说明）。
   Widget _buildReplyPreviewBar(BuildContext context) {
     final MessageItem target = _replyTarget!;
-    final String preview = target.content.text.replaceAll('\n', ' ');
+    String preview =
+        ref.read(messageListProvider.notifier).replyToPreviewText;
+    if (preview.isEmpty) {
+      preview = target.quotePreview;
+    }
+    preview = preview.replaceAll('\n', ' ');
     return Container(
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -353,7 +353,7 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '回复 ${target.senderNickname}：$preview',
+              preview,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall,
@@ -569,28 +569,23 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
         if (mounted) {
           setState(() {
             _sending = false;
-            // `sendText` 内部已经 `clearParentId()`，这里把本地预览条状态同步
-            // 清空（见文件头部第 4 节：两边配合收起"引用中"状态）。
-            _replyTarget = null;
+            // 发送成功时 notifier 会清空引用，失败时保留引用便于重试。
+            if (!ref.read(messageListProvider.notifier).isReplying) {
+              _replyTarget = null;
+            }
           });
         } else {
           _sending = false;
-          _replyTarget = null;
         }
       }
     } else {
       final Content content = Content()
         ..text = text
         ..at.addAll(mentionedUserIds);
-      // 1.0.12+13 新增：这条分支本质上还是发文本消息，只是因为带 @提及走不了
-      // `sendText`，这里按同样的证据（`Content.parent` 承载引用的消息 id）补上，
-      // 避免"带 @提及的引用回复"丢失引用关系。
       final MessageItem? replyTarget = _replyTarget;
-      if (replyTarget != null) {
-        content.parent = replyTarget.msgId;
-      }
       await _sendRichContent(content, ContentType.CONTENT_TYPE_TEXT);
-      if (replyTarget != null) {
+      if (replyTarget != null &&
+          !ref.read(messageListProvider.notifier).isReplying) {
         _cancelReply();
       }
     }
@@ -613,17 +608,9 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   Future<void> _sendRichContent(Content content, ContentType contentType) async {
     setState(() => _sending = true);
     try {
-      final MsgSendRequest request = MsgSendRequest()
-        ..msgId = Utils.getUUID()
-        ..chatId = widget.chatId
-        ..chatType = widget.chatType
-        ..content = content
-        ..contentType = contentType;
-      await NetDio().sendMessage(request);
-    } catch (_) {
-      // TODO(rebuild): 反汇编里没有看到失败时的具体重试/提示逻辑，这里只是
-      // 不往下走刷新，不编造失败提示的具体文案/交互。
-      return;
+      await ref
+          .read(messageListProvider.notifier)
+          .sendContent(content, contentType);
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -631,7 +618,6 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
         _sending = false;
       }
     }
-    await ref.read(messageListProvider.notifier).loadHistory();
   }
 
   // ---------------------------------------------------------------------
@@ -655,15 +641,8 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
         // 这里直接放弃这次发送，不编造失败提示的具体文案/交互。
         return;
       }
-      final File file = File(picked.path);
-      final int fileSize = await file.length();
       final Content content = Content()
-        ..imageUrl = imageKey
-        ..imageName = picked.name;
-      // TODO(rebuild): 图片宽高在反汇编 `MediaInfo`/`Content` 的实际赋值点未能确认
-      // 具体由谁（上传返回值还是本地解码）提供，这里暂不填充 imageWidth/imageHeight，
-      // 只记录文件大小用于后续可能的展示。
-      content.fileSize = fixnumInt64(fileSize);
+        ..imageUrl = Qiniu.genUrlByQiniuKey(imageKey);
       await _sendRichContent(content, ContentType.CONTENT_TYPE_IMAGE);
     } finally {
       if (mounted) {
@@ -696,12 +675,9 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
       if (fileKey == null) {
         return;
       }
-      final File file = File(path);
-      final int fileSize = await file.length();
       final Content content = Content()
-        ..fileUrl = fileKey
+        ..fileUrl = Qiniu.genUrlByQiniuKey(fileKey)
         ..fileName = result!.files.single.name;
-      content.fileSize = fixnumInt64(fileSize);
       await _sendRichContent(content, ContentType.CONTENT_TYPE_FILE);
     } finally {
       if (mounted) {
@@ -712,8 +688,3 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
     }
   }
 }
-
-/// `Content.fileSize`/`videoDuration` 等字段是 proto `int64`（Dart 里是
-/// `package:fixnum` 的 `Int64`），这里用一个小工具函数把普通 `int` 转过去，避免每处
-/// 都重复 import 细节。
-Int64 fixnumInt64(int value) => Int64(value);

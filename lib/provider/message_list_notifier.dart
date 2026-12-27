@@ -73,6 +73,7 @@ import 'package:myapp_mobile/proto/common/common.pb.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/message.pb.dart';
 import 'package:myapp_mobile/proto/websocket.pb.dart';
+import 'package:myapp_mobile/utils/utils.dart';
 import 'package:myapp_mobile/utils/websocket.dart' show WsCmd;
 
 /// 当前会话消息列表状态管理。
@@ -230,38 +231,45 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
     }
   }
 
-  /// 发送一条文本消息，对应反汇编 `sendNewTextMessage`（原方法是 `async`，内部
-  /// 调用 `NetDio().sendMessage()`，结束前 `notifyListeners()`）。
-  ///
-  /// 本地先插入一条 [MessageSendStatus.sending] 状态的乐观消息，服务端返回成功后
-  /// 把状态改成 [MessageSendStatus.success] 并补上服务端下发的 `sequence`；请求
-  /// 失败则改成 [MessageSendStatus.failed]。
+  /// 发送一条文本消息（`Content.text`），对应反汇编 `sendNewTextMessage`。
   Future<void> sendText(String text) async {
-    final String? chatId = _currentChatId;
-    if (chatId == null || text.isEmpty) return;
-    final ChatType chatType = _currentChatType;
+    if (text.isEmpty) return;
     final Content content = Content()..text = text;
-    // 对应反汇编证据（文件开头第 7 点）：发送时如果正在回复某条消息，把它的 id
-    // 塞进 Content.parent。
-    if (_replyToParentId.isNotEmpty) {
-      content.parent = _replyToParentId;
+    await sendContent(content, ContentType.CONTENT_TYPE_TEXT);
+  }
+
+  /// 发送任意类型的消息：本地先插入乐观消息，请求带上 msgId、引用消息 id
+  /// （`MsgSendRequest.parentId`）和引用预览文本（`Content.parent`），成功后
+  /// 回填状态并清空引用。返回是否发送成功。
+  Future<bool> sendContent(Content content, ContentType contentType) async {
+    final String? chatId = _currentChatId;
+    if (chatId == null) return false;
+    final ChatType chatType = _currentChatType;
+    if (contentType == ContentType.CONTENT_TYPE_TEXT &&
+        content.parent.isEmpty &&
+        _replyToPreviewText.isNotEmpty) {
+      content.parent = _replyToPreviewText;
     }
+    final String msgId = Utils.getUUID();
     final MessageItem optimistic = MessageItem.optimistic(
+      msgId: msgId,
       senderId: Global.userInfo.userId,
       senderNickname: Global.userInfo.nickname,
       senderAvatarUrl: Global.userInfo.avatarUrl,
       chatId: chatId,
       chatType: chatType,
-      contentType: ContentType.CONTENT_TYPE_TEXT,
+      contentType: contentType,
       content: content,
     );
     _appendLocal(chatId, optimistic);
 
     final MsgSendRequest request = MsgSendRequest()
+      ..msgId = msgId
       ..chatId = chatId
       ..chatType = chatType
       ..content = content
-      ..contentType = ContentType.CONTENT_TYPE_TEXT;
+      ..contentType = contentType
+      ..parentId = _replyToParentId;
     try {
       final MsgSendResponse resp = await NetDio.instance.sendMessage(request);
       _updateLocalStatus(
@@ -270,11 +278,11 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
         MessageSendStatus.success,
         sequence: resp.sequence,
       );
-      // 对应反汇编证据：sendMessage() 的 `.then()` 成功回调里无条件
-      // `clearParentId()`，只要请求本身没抛异常就清空，不管响应体业务码。
       clearParentId();
+      return true;
     } catch (_) {
       _updateLocalStatus(chatId, optimistic, MessageSendStatus.failed);
+      return false;
     }
   }
 
@@ -284,7 +292,18 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
   void _appendLocal(String chatId, MessageItem item) {
     final List<MessageItem> existing = List<MessageItem>.from(
       _byChatId[chatId] ?? const <MessageItem>[],
-    )..add(item);
+    );
+    if (item.msgId.isNotEmpty) {
+      final int index =
+          existing.indexWhere((MessageItem e) => e.msgId == item.msgId);
+      if (index >= 0) {
+        existing[index] = item;
+      } else {
+        existing.add(item);
+      }
+    } else {
+      existing.add(item);
+    }
     _byChatId[chatId] = existing;
     if (chatId == _currentChatId) {
       state = List<MessageItem>.unmodifiable(existing);
@@ -336,6 +355,7 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
       sequence: push.sequence.toInt(),
       isRecall: push.isRecall.toInt() != 0,
       parentId: push.parentId,
+      senderType: push.sender.senderType,
     );
     _appendLocal(push.chatId, item);
   }

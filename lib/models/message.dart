@@ -66,6 +66,24 @@ class MessageItem {
   /// 发送者类型（BOT 时消息旁展示机器人标识）。
   final SenderType senderType;
 
+  /// 引用这条消息时附带的预览文本。
+  String get quotePreview {
+    switch (contentType) {
+      case ContentType.CONTENT_TYPE_TEXT:
+        return '$senderNickname:${content.text}';
+      case ContentType.CONTENT_TYPE_IMAGE:
+        return '图片消息';
+      case ContentType.CONTENT_TYPE_MARKDOWN:
+        return 'MARKDOWN消息';
+      case ContentType.CONTENT_TYPE_FILE:
+        return '文件消息';
+      case ContentType.CONTENT_TYPE_FORM:
+        return '表单消息';
+      default:
+        return '';
+    }
+  }
+
   /// 从服务端返回的 [MsgListResponseMsgItem] 构造 UI 模型。
   ///
   /// [chatId] / [chatType] 由调用方（当前所在会话的上下文）传入，见上面
