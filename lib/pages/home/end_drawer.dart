@@ -6,6 +6,7 @@ import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/contacts/user_detail.dart';
 import 'package:myapp_mobile/proto/bot.pb.dart';
+import 'package:myapp_mobile/proto/common/common.pb.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
