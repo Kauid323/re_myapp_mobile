@@ -19,7 +19,10 @@ apply plugin: 'kotlin-android'
 apply from: "$flutterRoot/packages/flutter_tools/gradle/flutter.gradle"
 
 android {
-    compileSdkVersion 31
+    // 修正：原值 31 编译不过——image_picker/flutter_local_notifications 等插件传递依赖的
+    // androidx.core:core:1.9.0 等库要求 compileSdkVersion>=33（CI 的 CheckAarMetadata 报错
+    // 直接给出了这个要求）。只提升编译期 SDK，不影响 minSdkVersion/targetSdkVersion。
+    compileSdkVersion 33
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
