@@ -1,0 +1,63 @@
+name: Android Build
+
+# 本工程此前从未在本地真实编译过（环境限制，详见 README），这个工作流的首要目的是
+# 用 CI 验证骨架工程本身是否能通过 `flutter pub get` 和 `flutter build apk`，
+# 而不是产出可分发的签名包（release 当前用的是 debug 签名，见 android/app/build.gradle）。
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "**.dart"
+      - "pubspec.yaml"
+      - "android/**"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # AGP 4.1.0 + Gradle 6.7（见 android/build.gradle、gradle-wrapper.properties）
+      # 在这个组合下用 JDK 11 最稳妥。
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+
+      # pubspec.yaml 锁定 flutter: ">=3.0.0 <3.1.0"（对应反汇编指纹反查出的
+      # Flutter 3.0.0/3.0.1），这里固定到 3.0.1 保证可复现。
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.0.1"
+          channel: "stable"
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      # 静态分析不作为失败门槛：工程里大量 TODO(rebuild) 推断实现，
+      # 目的是先确认能不能编译通过，analyze 的告警单独看，不卡 CI。
+      - name: Flutter analyze (non-blocking)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Build release APK (debug-signed)
+        run: flutter build apk --release
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            build/app/outputs/flutter-apk/*.apk
+          retention-days: 14

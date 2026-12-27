@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flutter 标准模板约定：debug / profile 构建额外声明 INTERNET 权限，
+     用于 VM Service / DevTools 调试连接；release 清单本身已经声明了 INTERNET，
+     这里保留是为了和 `flutter create` 生成的工程结构一致。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.yhchat.app">
+    <uses-permission android:name="android.permission.INTERNET"/>
+</manifest>

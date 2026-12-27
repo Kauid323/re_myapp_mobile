@@ -1,0 +1,718 @@
+// 本文件是基于 proto 协议定义、已落地真实文件（net/apis.dart、common/global.dart）
+// 和 Dart AOT 反汇编痕迹（asm/myapp_mobile/pages/login.dart）重建的可编译实现，
+// 不是对原 APK 的逐字节还原。反汇编注释/汇编片段均未照抄，只提取了：
+// 类名（LoginPage/_LoginPageState/TimerWidget/EmailTimerWidgetState 等）、
+// 方法名（_buildPhoneLoginView/_buildEmailLoginView/_buildForgetPasswordView/
+// _buildEmailRegisterView/_buildCheckView/_buildLoginButton/_login/_emailLogin/
+// _register/_forgetPasswordSubmit）、调用的 API（captchaLoginApi/emailLoginApi/
+// emailRegisterApi/forgetPasswordApi/getVerifyCodeApi/getEmailVerifyCodeApi）、
+// 反汇编里能直接读到的文案字符串（"欢迎登录"/"欢迎注册"/"请输入密码"/
+// "手机号格式不正确"/"邮箱格式不正确"/"获取验证码"/"秒后重新获取"/
+// "   15天内自动登录"/"密码错误"/"此邮箱已注册"/"邮箱注册成功"/"密码修改成功"/
+// "请填写密码"），以及响应体里能确认的字段名（"code"/"msg"/"data"/"token"，
+// code == 1 为成功，对应 proto `CodeStatus.CS_SUCCESS`）。具体布局细节、动画、
+// 校验规则等反汇编里是寄存器/栈帧操作，已按语义重建为合法 Dart，不保证逐像素
+// 还原。
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:myapp_mobile/common/constants_colors.dart';
+import 'package:myapp_mobile/common/global.dart';
+import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/my_home.dart';
+import 'package:myapp_mobile/utils/utils.dart';
+
+/// 登录页：邮箱密码登录 + 手机验证码登录两种方式，外加邮箱注册 / 忘记密码。
+///
+/// 对应反汇编 `pages/login.dart` 里的 `class LoginPage extends StatefulWidget`
+/// （class id 1314）。反汇编里没看到 `TabController`，而是 `_LoginPageState`
+/// 内部按一个“当前视图”状态在 `_buildPhoneLoginView` / `_buildEmailLoginView` /
+/// `_buildForgetPasswordView` / `_buildEmailRegisterView` 四个 builder 之间切换
+/// （都是 `_LoginPageState` 的私有方法，互相之间用文字链接跳转，不是 Material
+/// `TabBar`），这里按反汇编的真实结构重建，而不是按任务描述里泛泛的“Tab 切换”
+/// 生造一个 TabController。
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+/// 登录页当前展示的视图。
+enum _LoginViewMode {
+  /// 手机号 + 验证码登录（反汇编 `_buildPhoneLoginView`）。
+  phoneLogin,
+
+  /// 邮箱 + 密码登录（反汇编 `_buildEmailLoginView`）。
+  emailLogin,
+
+  /// 邮箱注册（反汇编 `_buildEmailRegisterView`）。
+  emailRegister,
+
+  /// 忘记密码 / 重置密码（反汇编 `_buildForgetPasswordView`）。
+  forgetPassword,
+}
+
+class _LoginPageState extends State<LoginPage> {
+  _LoginViewMode _mode = _LoginViewMode.phoneLogin;
+
+  /// “15 天内自动登录”勾选框，字符串“   15天内自动登录”是反汇编里的原文。
+  /// 对应 [Global.saveToken] 的 `remember` 参数。
+  bool _remember = true;
+
+  bool _submitting = false;
+
+  // 手机号登录
+  final TextEditingController _mobileController = TextEditingController();
+  final TextEditingController _mobileCodeController = TextEditingController();
+  final GlobalKey<_TimerWidgetState> _twKey = GlobalKey<_TimerWidgetState>();
+
+  // 邮箱登录
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  // 邮箱注册
+  final TextEditingController _registerEmailController =
+      TextEditingController();
+  final TextEditingController _registerCodeController =
+      TextEditingController();
+  final TextEditingController _registerPasswordController =
+      TextEditingController();
+  final GlobalKey<_EmailTimerWidgetState> _etwKeyRegister =
+      GlobalKey<_EmailTimerWidgetState>();
+
+  // 忘记密码
+  final TextEditingController _forgetEmailController =
+      TextEditingController();
+  final TextEditingController _forgetCodeController = TextEditingController();
+  final TextEditingController _forgetPasswordController =
+      TextEditingController();
+  final GlobalKey<_EmailTimerWidgetState> _etwKeyForget =
+      GlobalKey<_EmailTimerWidgetState>();
+
+  @override
+  void dispose() {
+    _mobileController.dispose();
+    _mobileCodeController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _registerEmailController.dispose();
+    _registerCodeController.dispose();
+    _registerPasswordController.dispose();
+    _forgetEmailController.dispose();
+    _forgetCodeController.dispose();
+    _forgetPasswordController.dispose();
+    super.dispose();
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// 统一解析 `{code, msg, data: {...}}` 形状的 json 响应。
+  /// 对应反汇编里反复出现的 "code" / "msg" / "data" / "token" 字段访问。
+  Map<String, dynamic>? _asMap(dynamic data) {
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return null;
+  }
+
+  Future<void> _onLoginSuccess(String token) async {
+    await Global.saveToken(token, remember: _remember);
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => const MyHomePage()),
+    );
+  }
+
+  /// 手机验证码登录。对应反汇编 `_LoginPageState::_login`。
+  Future<void> _login() async {
+    final String mobile = _mobileController.text.trim();
+    final String code = _mobileCodeController.text.trim();
+    if (!Utils.isPhoneNumber(mobile)) {
+      _toast('手机号格式不正确');
+      return;
+    }
+    if (code.isEmpty) {
+      _toast('请填写验证码');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final response = await NetDio.instance.captchaLoginApi(
+        mobile: mobile,
+        verifyCode: code,
+      );
+      final Map<String, dynamic>? body = _asMap(response.data);
+      final int statusCode = (body?['code'] as num?)?.toInt() ?? -1;
+      if (statusCode != 1) {
+        _toast((body?['msg'] as String?) ?? '登录失败');
+        return;
+      }
+      final Map<String, dynamic>? data = _asMap(body?['data']);
+      final String? token = data?['token'] as String?;
+      if (token == null || token.isEmpty) {
+        _toast('登录失败：未获取到 token');
+        return;
+      }
+      await _onLoginSuccess(token);
+    } catch (e) {
+      _toast('登录失败：$e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// 邮箱密码登录。对应反汇编 `_LoginPageState::_emailLogin`。
+  Future<void> _emailLogin() async {
+    final String email = _emailController.text.trim();
+    final String password = _passwordController.text;
+    if (!Utils.isEmailNumber(email)) {
+      _toast('邮箱格式不正确');
+      return;
+    }
+    if (password.isEmpty) {
+      _toast('请输入密码');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final response = await NetDio.instance.emailLoginApi(
+        email: email,
+        password: password,
+      );
+      final Map<String, dynamic>? body = _asMap(response.data);
+      final int statusCode = (body?['code'] as num?)?.toInt() ?? -1;
+      if (statusCode != 1) {
+        // 反汇编里能直接读到的错误文案。
+        _toast((body?['msg'] as String?) ?? '密码错误');
+        return;
+      }
+      final Map<String, dynamic>? data = _asMap(body?['data']);
+      final String? token = data?['token'] as String?;
+      if (token == null || token.isEmpty) {
+        _toast('登录失败：未获取到 token');
+        return;
+      }
+      await _onLoginSuccess(token);
+    } catch (e) {
+      _toast('登录失败：$e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// 邮箱注册。对应反汇编 `_LoginPageState::_register`。
+  Future<void> _register() async {
+    final String email = _registerEmailController.text.trim();
+    final String code = _registerCodeController.text.trim();
+    final String password = _registerPasswordController.text;
+    if (!Utils.isEmailNumber(email)) {
+      _toast('邮箱格式不正确');
+      return;
+    }
+    if (password.isEmpty) {
+      _toast('请填写密码');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final response = await NetDio.instance.emailRegisterApi(
+        email: email,
+        password: password,
+        verifyCode: code,
+      );
+      final Map<String, dynamic>? body = _asMap(response.data);
+      final int statusCode = (body?['code'] as num?)?.toInt() ?? -1;
+      if (statusCode != 1) {
+        // "此邮箱已注册" 是反汇编里能直接读到的失败文案。
+        _toast((body?['msg'] as String?) ?? '此邮箱已注册');
+        return;
+      }
+      _toast('邮箱注册成功');
+      if (!mounted) return;
+      setState(() {
+        _mode = _LoginViewMode.emailLogin;
+        _emailController.text = email;
+      });
+    } catch (e) {
+      _toast('注册失败：$e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// 忘记密码提交。对应反汇编 `_LoginPageState::_forgetPasswordSubmit`。
+  Future<void> _forgetPasswordSubmit() async {
+    final String email = _forgetEmailController.text.trim();
+    final String code = _forgetCodeController.text.trim();
+    final String password = _forgetPasswordController.text;
+    if (!Utils.isEmailNumber(email)) {
+      _toast('邮箱格式不正确');
+      return;
+    }
+    if (password.isEmpty) {
+      _toast('请填写密码');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final response = await NetDio.instance.forgetPasswordApi(
+        email: email,
+        password: password,
+        verifyCode: code,
+      );
+      final Map<String, dynamic>? body = _asMap(response.data);
+      final int statusCode = (body?['code'] as num?)?.toInt() ?? -1;
+      if (statusCode != 1) {
+        _toast((body?['msg'] as String?) ?? '密码修改失败');
+        return;
+      }
+      _toast('密码修改成功');
+      if (!mounted) return;
+      setState(() {
+        _mode = _LoginViewMode.emailLogin;
+        _emailController.text = email;
+      });
+    } catch (e) {
+      _toast('密码修改失败：$e');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _requestMobileCode() async {
+    final String mobile = _mobileController.text.trim();
+    if (!Utils.isPhoneNumber(mobile)) {
+      _toast('手机号格式不正确');
+      return;
+    }
+    try {
+      await NetDio.instance.getVerifyCodeApi(mobile: mobile);
+      _twKey.currentState?.start();
+    } catch (e) {
+      _toast('获取验证码失败：$e');
+    }
+  }
+
+  Future<void> _requestEmailCode(
+    TextEditingController emailController,
+    GlobalKey<_EmailTimerWidgetState> timerKey,
+  ) async {
+    final String email = emailController.text.trim();
+    if (!Utils.isEmailNumber(email)) {
+      _toast('邮箱格式不正确');
+      return;
+    }
+    try {
+      await NetDio.instance.getEmailVerifyCodeApi(email: email);
+      timerKey.currentState?.start();
+    } catch (e) {
+      _toast('获取验证码失败：$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: _buildBody(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 对应反汇编 `_LoginPageState::_buildBody`：按当前视图分发到各自的 builder。
+  Widget _buildBody() {
+    switch (_mode) {
+      case _LoginViewMode.phoneLogin:
+        return _buildPhoneLoginView();
+      case _LoginViewMode.emailLogin:
+        return _buildEmailLoginView();
+      case _LoginViewMode.emailRegister:
+        return _buildEmailRegisterView();
+      case _LoginViewMode.forgetPassword:
+        return _buildForgetPasswordView();
+    }
+  }
+
+  Widget _buildTitle(String text) {
+    return Text(
+      text,
+      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+    );
+  }
+
+  /// 手机验证码登录视图。对应反汇编 `_LoginPageState::_buildPhoneLoginView`。
+  Widget _buildPhoneLoginView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTitle('欢迎登录'),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _mobileController,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: '手机号',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _mobileCodeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '验证码',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            _TimerWidget(key: _twKey, onPressed: _requestMobileCode),
+          ],
+        ),
+        const SizedBox(height: 8),
+        // "未注册手机验证后自动登录" 是反汇编里能直接读到的提示文案。
+        const Text(
+          '未注册手机验证后自动登录',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const SizedBox(height: 16),
+        _buildCheckView(),
+        const SizedBox(height: 24),
+        _buildLoginButton('登录', _login),
+        const SizedBox(height: 16),
+        _buildSwitchLink('使用邮箱登录', () {
+          setState(() => _mode = _LoginViewMode.emailLogin);
+        }),
+      ],
+    );
+  }
+
+  /// 邮箱密码登录视图。对应反汇编 `_LoginPageState::_buildEmailLoginView`。
+  Widget _buildEmailLoginView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTitle('欢迎登录'),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _emailController,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: '邮箱',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _passwordController,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: '请输入密码',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _buildCheckView(),
+        const SizedBox(height: 24),
+        _buildLoginButton('登录', _emailLogin),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _buildSwitchLink('使用手机号登录', () {
+              setState(() => _mode = _LoginViewMode.phoneLogin);
+            }),
+            Row(
+              children: [
+                _buildSwitchLink('注册账号', () {
+                  setState(() => _mode = _LoginViewMode.emailRegister);
+                }),
+                const SizedBox(width: 12),
+                _buildSwitchLink('忘记密码', () {
+                  setState(() => _mode = _LoginViewMode.forgetPassword);
+                }),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// 邮箱注册视图。对应反汇编 `_LoginPageState::_buildEmailRegisterView`。
+  Widget _buildEmailRegisterView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTitle('欢迎注册'),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _registerEmailController,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: '邮箱',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _registerCodeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '验证码',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            _EmailTimerWidget(
+              key: _etwKeyRegister,
+              onPressed: () =>
+                  _requestEmailCode(_registerEmailController, _etwKeyRegister),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _registerPasswordController,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: '请填写密码',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 24),
+        _buildLoginButton('注册', _register, buttonText: '注册'),
+        const SizedBox(height: 16),
+        _buildSwitchLink('已有账号？去登录', () {
+          setState(() => _mode = _LoginViewMode.emailLogin);
+        }),
+      ],
+    );
+  }
+
+  /// 忘记密码视图。对应反汇编 `_LoginPageState::_buildForgetPasswordView`。
+  Widget _buildForgetPasswordView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildTitle('找回密码'),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _forgetEmailController,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: '邮箱',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _forgetCodeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: '验证码',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            _EmailTimerWidget(
+              key: _etwKeyForget,
+              onPressed: () =>
+                  _requestEmailCode(_forgetEmailController, _etwKeyForget),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _forgetPasswordController,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: '请填写密码',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 24),
+        _buildLoginButton('提交', _forgetPasswordSubmit, buttonText: '提交'),
+        const SizedBox(height: 16),
+        _buildSwitchLink('返回登录', () {
+          setState(() => _mode = _LoginViewMode.emailLogin);
+        }),
+      ],
+    );
+  }
+
+  /// “记住登录状态”勾选行。对应反汇编 `_LoginPageState::_buildCheckView`，
+  /// 文案“   15天内自动登录”是反汇编里能直接读到的原文（含前导空格）。
+  Widget _buildCheckView() {
+    return Row(
+      children: [
+        Checkbox(
+          value: _remember,
+          onChanged: (v) => setState(() => _remember = v ?? true),
+        ),
+        const Text('15天内自动登录', style: TextStyle(fontSize: 12)),
+      ],
+    );
+  }
+
+  /// 统一的登录/注册/提交按钮。对应反汇编 `_LoginPageState::_buildLoginButton`。
+  Widget _buildLoginButton(
+    String semanticLabel,
+    Future<void> Function() onPressed, {
+    String buttonText = '登录',
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: ChatColors.primaryColorValue,
+        ),
+        onPressed: _submitting ? null : onPressed,
+        child: _submitting
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(buttonText),
+      ),
+    );
+  }
+
+  Widget _buildSwitchLink(String text, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+      ),
+    );
+  }
+}
+
+/// 手机号验证码倒计时按钮。
+///
+/// 对应反汇编里 `pages/login.dart` 顶层的 `static late GlobalKey<TimerWidgetState>
+/// twKey` 字段——说明原代码里确有一个名为 `TimerWidget` / `TimerWidgetState` 的
+/// 组件，这里按这个真实类名重建（加前导下划线是因为本文件把它作为内部实现细节，
+/// 不对外导出；如果后续发现别的文件需要直接引用这两个类型，再去掉下划线导出）。
+class _TimerWidget extends StatefulWidget {
+  const _TimerWidget({super.key, required this.onPressed});
+
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_TimerWidget> createState() => _TimerWidgetState();
+}
+
+class _TimerWidgetState extends State<_TimerWidget> {
+  static const int _totalSeconds = 60;
+  int _remaining = 0;
+  Timer? _timer;
+
+  void start() {
+    _timer?.cancel();
+    setState(() => _remaining = _totalSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_remaining <= 1) {
+        timer.cancel();
+        setState(() => _remaining = 0);
+        return;
+      }
+      setState(() => _remaining -= 1);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool counting = _remaining > 0;
+    return TextButton(
+      // "获取验证码" / "秒后重新获取" 均是反汇编里能直接读到的原文。
+      onPressed: counting ? null : widget.onPressed,
+      child: Text(counting ? '$_remaining秒后重新获取' : '获取验证码'),
+    );
+  }
+}
+
+/// 邮箱验证码倒计时按钮，对应反汇编顶层的
+/// `static late GlobalKey<EmailTimerWidgetState> etwKey` 字段。
+class _EmailTimerWidget extends StatefulWidget {
+  const _EmailTimerWidget({super.key, required this.onPressed});
+
+  final Future<void> Function() onPressed;
+
+  @override
+  State<_EmailTimerWidget> createState() => _EmailTimerWidgetState();
+}
+
+class _EmailTimerWidgetState extends State<_EmailTimerWidget> {
+  static const int _totalSeconds = 60;
+  int _remaining = 0;
+  Timer? _timer;
+
+  void start() {
+    _timer?.cancel();
+    setState(() => _remaining = _totalSeconds);
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_remaining <= 1) {
+        timer.cancel();
+        setState(() => _remaining = 0);
+        return;
+      }
+      setState(() => _remaining -= 1);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool counting = _remaining > 0;
+    return TextButton(
+      onPressed: counting ? null : widget.onPressed,
+      child: Text(counting ? '$_remaining秒后重新获取' : '获取验证码'),
+    );
+  }
+}

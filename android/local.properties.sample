@@ -1,0 +1,8 @@
+# flutter.sdk 需要指向外部编译环境里 Flutter SDK 的安装路径，
+# sdk.dir 需要指向 Android SDK 的安装路径。
+# 本文件不应提交到仓库（已在 .gitignore 中排除），每台机器按自己的实际路径
+# 复制一份改名为 local.properties。
+sdk.dir=/path/to/Android/sdk
+flutter.sdk=/path/to/flutter
+flutter.versionName=1.0.4
+flutter.versionCode=5

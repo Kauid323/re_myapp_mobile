@@ -1,0 +1,98 @@
+name: myapp_mobile
+description: 云湖(yhchat) 客户端 — 基于反汇编文本与 full.proto 重建的可编译骨架工程。
+publish_to: "none"
+version: 1.0.4+5
+
+# 依赖版本说明：
+# 经你明确授权，读取了 APK 内 lib/arm64-v8a/libapp.so 的文本化构建指纹（仅限用于确认
+# Flutter/Dart 版本，未查看其反汇编业务逻辑）。libapp.so 开头的 Dart snapshot 指纹:
+#   1441d6b13b8623fa7fbf61433abebd31
+#   product no-code_comments no-dwarf_stack_traces_mode lazy_async_stacks
+#   no-lazy_dispatchers dedup_instructions no-asserts arm64-sysv
+#   compressed-pointers null-safety
+# 对照 hadysata/flutter-versions 的公开哈希表，这个 snapshot hash 精确对应：
+#   Flutter 3.0.0 / 3.0.1（stable，2022-05-11 / 2022-05-20），Dart SDK 2.17.0 / 2.17.1
+# 结合 kotlin-tooling-metadata.json（Gradle 6.7 / Kotlin 1.6.10）和 androidx.core 1.6.0
+# 等线索，完全吻合 2022 年中这个时间点，可信度高。environment 约束按此精确版本锁定。
+#
+# 下方各依赖版本已根据 asm/ 目录下的 Dart AOT 反汇编文本证据（类名/方法签名/文件结构）
+# 与 pub.dev 发布历史交叉验证重新核定，详见 docs/DEPENDENCY_VERSIONS.md。
+# 部分原占位版本的大版本号被证实有误（riverpod/flutter_riverpod、flutter_svg、
+# protobuf、file_picker、petitparser），已按证据修正；其余维持或收紧原占位。
+environment:
+  sdk: ">=2.17.0 <2.18.0"
+  flutter: ">=3.0.0 <3.1.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.5
+
+  # 网络 / 协议
+  dio: 4.0.6                 # 强证据：DioError(非DioException)+late int超时字段，确认4.x而非5.x
+  protobuf: ^2.0.1            # 修正：反汇编含3.0.0已移除的PbListBase/FrozenPbList，确认<3.0.0
+  fixnum: ^1.0.1               # 证据弱，维持原占位（API多版本间无差异）
+
+  # 状态管理
+  # 修正：反汇编 builders.dart 的 cacheTime+disposeDelay 参数组合只存在于
+  # riverpod 2.0.0-dev.4~dev.9；结合该包 environment 要求 Dart>=2.17/Flutter>=3.0，
+  # 精确落在 dev.7/dev.8/dev.9 三者之一（发布于2022-05-12/05-20/05-22），
+  # 反汇编无法进一步区分，这里取窗口内最新的 dev.9，详见 docs/DEPENDENCY_VERSIONS.md
+  flutter_riverpod: 2.0.0-dev.9
+  riverpod: 2.0.0-dev.9
+  state_notifier: ^0.7.2       # 证据指向 0.7.1~0.7.2+1 区间，维持原占位
+  provider: 6.0.3               # 强证据：_delegateState late字段修复对应6.0.3
+
+  # 本地存储 / 设备信息
+  shared_preferences: ^2.0.15
+  sqflite: 2.1.0                 # 强证据：changelog 明确 "Flutter 3.0 support"
+  path_provider: ^2.0.11
+  device_info_plus: ^8.0.0
+  package_info_plus: ^3.0.2
+  platform_device_id: ^1.0.1
+  uuid: ^3.0.6
+
+  # UI / 组件
+  bot_toast: ^4.0.2             # 修正收紧：4.0.2(2022-05-19)"fix: Support flutter 3.x"
+  cached_network_image: 3.2.1    # 强证据：changelog "Update to Flutter 3 by using OctoImage"
+  flutter_svg: ^1.1.0            # 修正：反汇编含2.0.0已移除的PictureCache/VectorDrawable类，确认是1.x而非2.x
+  photo_view: 0.14.0              # 强证据：wantKeepAlive getter对应0.14.0 changelog
+  flutter_highlighter: 0.1.1
+  highlighter: 0.1.1
+  # w_popup_menu: 仿 iOS 微信弹出菜单，pub.dev 公开包
+  w_popup_menu: ^1.0.0
+
+  # 功能
+  file_picker: ^4.6.0            # 修正：5.0.0实际发布于2022-07-25晚于窗口，应为4.x系列最新版
+  image_picker: 0.8.5+2            # 强证据：XFile(非PickedFile)架构，且与Flutter 3.0.0同日发布
+  flutter_local_notifications: ^9.5.3   # 收紧：9.6.0发布于2022-06-04偏晚，9.5.3+1更贴近窗口
+  web_socket_channel: ^2.2.0
+  url_launcher: 6.1.2              # 收紧：6.1.5发布于2022-07-13偏晚，6.1.2与Flutter 3.0.0同日发布
+  event_bus: ^2.0.0
+  rxdart: ^0.27.3                  # 收紧：0.27.5发布于2022-07-16偏晚，0.27.3更贴近窗口
+  xml: ^6.1.0
+  petitparser: ^5.0.0              # 修正：5.1.0实际发布于2022-10-23远晚于窗口，5.0.0(2022-03-11)才是窗口内版本
+
+  # 七牛云 SDK（上传媒体用）——反汇编方法名/类名与 GitHub base-0.4.0 tag 源码逐一对应，精确锁定
+  qiniu_sdk_base: 0.4.0
+  qiniu_flutter_sdk: 0.4.0
+
+  # fengtwemoji: 反汇编中出现的自定义/私有表情包，pub.dev 未检索到同名公开包，
+  # 很可能是云湖自己 fork 的 twemoji 资源包。本工程未内置该包，lib/ 中引用处
+  # 改为占位 TODO，需要你从原 APK assets 或作者仓库补回后再启用。
+  # fengtwemoji:
+  #   path: ../fengtwemoji   # 占位，需自行提供
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/contacts/
+    - assets/images/dashboard/
+    - assets/images/login/
+  # fonts:
+  #   - family: MaterialIcons  # 由 Flutter SDK 自带，无需声明

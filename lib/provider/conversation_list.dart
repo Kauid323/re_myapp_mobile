@@ -1,0 +1,201 @@
+// 本文件是基于 CONTRACT.md 第 6 节的约定 + proto 协议（conversation.pb.dart）+
+// Dart AOT 反汇编痕迹（asm/myapp_mobile/provider/conversation_list.dart）重建的会话列表
+// 状态管理层，不是对原 APK 的逐字节还原。
+//
+// 反汇编证据说明（和原始实现的已知出入，见文件末尾任务汇报）：
+// `asm/myapp_mobile/provider/conversation_list.dart` 里能看到的 `ConversationListItem`
+// (class id 534, size 0x44) 是彻底的空壳类，没有任何字段/方法体可供反推；文件里剩下的
+// 全部字节码其实是 `ChangeNotifier` 自身的公共方法（`addListener` 等，跨文件共享/折叠），
+// 并不是针对本文件业务逻辑的特化代码——换句话说，这份反汇编对"会话列表到底怎么管理状态"
+// 这件事本身没有提供可用证据。本文件按 CONTRACT.md 第 6 节明确要求的架构
+// （`StateNotifier<List<...>>` + `StateNotifierProvider`）实现，而不是反汇编里看到的
+// `ChangeNotifier` 继承链，这是刻意的架构选择，不是推断错误，详见任务汇报里的说明。
+
+import 'dart:async';
+
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:myapp_mobile/common/global.dart';
+import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/proto/common/common.pbenum.dart';
+import 'package:myapp_mobile/proto/conversation.pb.dart';
+import 'package:myapp_mobile/proto/websocket.pb.dart';
+import 'package:myapp_mobile/utils/websocket.dart' show WsCmd;
+
+/// 会话列表里单条会话的 UI 包装。
+///
+/// proto 侧的 [ConversationListResponseConversationItem]（见
+/// `lib/proto/conversation.pb.dart`，对应 full.proto 里会话列表接口的响应 item）
+/// 字段已经很齐全（chatId/chatType/conversationName/conversationContent/sort/
+/// unreadCount/avatarUrl/msgTime/...），没有必要再重新定义一遍重复字段。按
+/// CONTRACT.md 第 6 节的建议，这里只做一层轻量包装：暴露 UI 常用的 getter，并提供
+/// [copyWith] 方便在未读数/排序变化时产出一份新的不可变数据（[ConversationListNotifier]
+/// 的 state 是 `List<ConversationItem>`，riverpod 期望每次变更都换一个新对象，不直接
+/// 改 proto 消息的字段）。
+class ConversationItem {
+  ConversationItem(this.data);
+
+  /// 原始会话数据，所有服务端字段都在这里面，UI 层这里没暴露的 getter 也可以直接取。
+  final ConversationListResponseConversationItem data;
+
+  String get chatId => data.chatId;
+  ChatType get chatType => data.chatType;
+
+  /// 会话展示名称：`chatName`（群名片/备注一类，具体语义反汇编未能确认）优先于
+  /// `conversationName`，两者都没有时兜底使用 `conversationName`（空字符串）。
+  String get name =>
+      data.chatName.isNotEmpty ? data.chatName : data.conversationName;
+
+  String get avatarUrl => data.avatarUrl;
+  String get lastContent => data.conversationContent;
+  int get unreadCount => data.unreadCount.toInt();
+  int get sort => data.sort.toInt();
+  int get msgTime => data.msgTime.toInt();
+  bool get isAt => data.isAt.toInt() != 0;
+  bool get noNotify => data.noNotify.toInt() != 0;
+
+  /// 产出一份未读数/排序权重/最近一条内容被覆盖后的新副本，其余字段原样保留。
+  ConversationItem copyWith({
+    Int64? unreadCount,
+    Int64? sort,
+    Int64? msgTime,
+    String? conversationContent,
+  }) {
+    final ConversationListResponseConversationItem cloned = data.clone()
+        as ConversationListResponseConversationItem;
+    if (unreadCount != null) cloned.unreadCount = unreadCount;
+    if (sort != null) cloned.sort = sort;
+    if (msgTime != null) cloned.msgTime = msgTime;
+    if (conversationContent != null) {
+      cloned.conversationContent = conversationContent;
+    }
+    return ConversationItem(cloned);
+  }
+}
+
+/// 会话列表状态管理：拉取会话列表，并在收到 WebSocket 推送时更新未读数/重新排序。
+///
+/// 对应 CONTRACT.md 第 6 节要求的 `ConversationListNotifier extends
+/// StateNotifier<List<...>>`。
+class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
+  ConversationListNotifier() : super(const <ConversationItem>[]) {
+    // `Global.eventBus` 广播的 [WSMessage] 目前只会是 cmd 为 `push_message` 的帧
+    // （见 `utils/websocket.dart::_handleRawMessage`，它只在这一个分支 fire 整个
+    // WSMessage），所以理论上不用再按 cmd 过滤一次；这里仍然留一层 `cmd` 判断，
+    // 是为了在 `WebsocketUtils` 未来扩展出别的 WSMessage 广播分支时不至于误处理。
+    _pushSub = Global.eventBus.on<WSMessage>().listen(_onPushMessage);
+    // `invite_apply` / `agree_invite_apply` 对会话列表排序/未读数的具体影响，
+    // 反汇编里没有留下可用证据（见文件开头说明），这里按"群/好友关系变化，不如
+    // 直接重新拉一次列表保险"的最小可用策略处理，并打 TODO 标注。
+    _transSub = Global.eventBus.on<TransEvent>().listen(_onTransEvent);
+    refresh();
+  }
+
+  StreamSubscription<WSMessage>? _pushSub;
+  StreamSubscription<TransEvent>? _transSub;
+
+  /// 增量同步用的 hash，对应 proto `ConversationListRequest.hash` /
+  /// `ConversationListResponse.hash`（服务端用它判断客户端数据是否已是最新）。
+  String _hash = '';
+
+  bool loading = false;
+
+  /// 拉取会话列表（`NetDio().getConvertionList()`）并按 `sort` 降序排列。
+  ///
+  /// TODO(rebuild): `sort` 具体的排序方向（数值越大越靠前还是越小越靠前）
+  /// proto 注释和反汇编都没有说明，这里按"数值越大越靠前"的常见约定实现；如果
+  /// 联调发现方向反了，只需要调换下面 compareTo 的两个参数。
+  Future<void> refresh() async {
+    loading = true;
+    try {
+      final ConversationListResponse resp =
+          await NetDio.instance.getConvertionList(hash: _hash);
+      _hash = resp.hash;
+      final List<ConversationItem> items =
+          resp.conversations.map(ConversationItem.new).toList()
+            ..sort((a, b) => b.sort.compareTo(a.sort));
+      state = items;
+    } finally {
+      loading = false;
+    }
+  }
+
+  /// 收到 WebSocket 推送消息：找到对应会话，未读数 +1、更新最近一条内容/时间，
+  /// 并把它挪到列表最前面（置顶效果，模拟"有新消息的会话排最前"）。
+  ///
+  /// TODO(rebuild): 找不到对应 chatId（比如全新会话第一次收到消息）时具体应该
+  /// 怎么处理，反汇编里没有留下证据，这里保守地触发一次 [refresh] 把新会话拉下来。
+  void _onPushMessage(WSMessage message) {
+    if (message.header.cmd != WsCmd.pushMessage) {
+      return;
+    }
+    PushMessage push;
+    try {
+      push = PushMessage.fromBuffer(message.data.value);
+    } catch (_) {
+      // TODO(rebuild): `data` 的 `Any.typeUrl` 理论上可能对应别的消息类型，
+      // 反汇编里只看到 push_message 走 PushMessage 这一条路径，解不出来就忽略。
+      return;
+    }
+    final int index = state.indexWhere((item) => item.chatId == push.chatId);
+    if (index < 0) {
+      refresh();
+      return;
+    }
+    final ConversationItem old = state[index];
+    final ConversationItem updated = old.copyWith(
+      unreadCount: Int64(old.unreadCount + 1),
+      msgTime: push.sendTime,
+      sort: Int64(push.sendTime.toInt()),
+      conversationContent: push.content.text,
+    );
+    final List<ConversationItem> next = List<ConversationItem>.from(state)
+      ..removeAt(index)
+      ..insert(0, updated);
+    state = next;
+  }
+
+  /// TODO(rebuild): `invite_apply` / `agree_invite_apply` 两个事件具体会不会
+  /// 改变某条会话的未读数/排序，反汇编是空壳调用（`TransEvent(cmd, '')` 没有
+  /// 携带 chatId 之类的定位信息，见 `common/global.dart` 里 TransEvent 的注释），
+  /// 没法定位到具体是哪条会话，这里最小可用地重新拉一次整个列表。
+  void _onTransEvent(TransEvent event) {
+    if (event.type == WsCmd.inviteApply || event.type == WsCmd.agreeInviteApply) {
+      refresh();
+    }
+  }
+
+  /// 清除某个会话的未读角标，对应 `NetDio().dismissNotificationApi()`。
+  Future<void> dismissUnread(String chatId, ChatType chatType) async {
+    final int index = state.indexWhere((item) => item.chatId == chatId);
+    if (index < 0) return;
+    final List<ConversationItem> next = List<ConversationItem>.from(state);
+    next[index] = next[index].copyWith(unreadCount: Int64(0));
+    state = next;
+    try {
+      await NetDio.instance.dismissNotificationApi(
+        chatId: chatId,
+        chatType: chatType,
+      );
+    } catch (_) {
+      // TODO(rebuild): 接口失败时是否要把未读数回滚，反汇编未能确认，这里先不回滚，
+      // 避免用户已经点进去看过之后又重新显示未读角标。
+    }
+  }
+
+  @override
+  void dispose() {
+    _pushSub?.cancel();
+    _transSub?.cancel();
+    super.dispose();
+  }
+}
+
+/// 对应 CONTRACT.md 第 6 节要求的 provider 入口，页面层通过
+/// `ref.watch(conversationListProvider)` 拿到当前会话列表。
+final StateNotifierProvider<ConversationListNotifier, List<ConversationItem>>
+    conversationListProvider =
+    StateNotifierProvider<ConversationListNotifier, List<ConversationItem>>(
+  (ref) => ConversationListNotifier(),
+);
