@@ -1,7 +1,7 @@
 name: myapp_mobile
 description: 云湖(yhchat) 客户端 — 基于反汇编文本与 full.proto 重建的可编译骨架工程。
 publish_to: "none"
-version: 1.0.4+5
+version: 1.0.12+13
 
 # 依赖版本说明：
 # 经你明确授权，读取了 APK 内 lib/arm64-v8a/libapp.so 的文本化构建指纹（仅限用于确认

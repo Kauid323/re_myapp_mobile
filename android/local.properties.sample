@@ -4,5 +4,5 @@
 # 复制一份改名为 local.properties。
 sdk.dir=/path/to/Android/sdk
 flutter.sdk=/path/to/flutter
-flutter.versionName=1.0.4
-flutter.versionCode=5
+flutter.versionName=1.0.12
+flutter.versionCode=13
