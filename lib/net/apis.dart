@@ -457,17 +457,8 @@ class NetDio {
   // ---------------------------------------------------------------------
 
   /// 会话列表，对应 proto `ConversationListRequest`/`ConversationListResponse`。
-  Future<ConversationListResponse> getConvertionList({
-    String hash = '',
-    int page = 1,
-    int size = 20,
-  }) {
-    final request = ConversationListRequest()
-      ..header = _reqHeader()
-      ..hash = hash
-      ..pagination = (RequestPagination()
-        ..page = page
-        ..size = size);
+  Future<ConversationListResponse> getConvertionList() {
+    final request = ConversationListRequest();
     return _run<ConversationListResponse>(
       () => _postProto('v1/conversation/list', request.writeToBuffer()),
       (resp) => ConversationListResponse.fromBuffer(_bytes(resp)),
@@ -477,17 +468,11 @@ class NetDio {
   /// 关闭某个会话的提醒/免打扰角标（具体业务语义反汇编中为空壳调用，按路径名最小还原）。
   // TODO(rebuild): proto 未定义对应 message，反汇编显示该接口走 json dio 实例，使用
   // Map + Response。
-  Future<Response> dismissNotificationApi({
-    required String chatId,
-    required ChatType chatType,
-  }) {
+  Future<Response> dismissNotificationApi({required String chatId}) {
     return _run<Response>(
       () => dio.post(
         'v1/conversation/dismiss-notification',
-        data: {
-          'chatId': chatId,
-          'chatType': chatType.value,
-        },
+        data: {'chatId': chatId},
       ),
       (resp) => resp,
     );

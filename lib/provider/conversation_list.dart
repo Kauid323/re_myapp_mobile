@@ -83,6 +83,7 @@ class ConversationItem {
     Int64? sort,
     Int64? msgTime,
     String? conversationContent,
+    Int64? isAt,
   }) {
     final ConversationListResponseConversationItem cloned = data.clone()
         as ConversationListResponseConversationItem;
@@ -92,6 +93,7 @@ class ConversationItem {
     if (conversationContent != null) {
       cloned.conversationContent = conversationContent;
     }
+    if (isAt != null) cloned.isAt = isAt;
     return ConversationItem(cloned);
   }
 }
@@ -117,9 +119,8 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
   StreamSubscription<WSMessage>? _pushSub;
   StreamSubscription<TransEvent>? _transSub;
 
-  /// 增量同步用的 hash，对应 proto `ConversationListRequest.hash` /
-  /// `ConversationListResponse.hash`（服务端用它判断客户端数据是否已是最新）。
-  String _hash = '';
+  /// 当前正打开的会话，用于接收推送时不再累加未读。
+  String? _activeChatId;
 
   bool loading = false;
 
@@ -132,7 +133,7 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
     loading = true;
     try {
       final ConversationListResponse resp =
-          await NetDio.instance.getConvertionList(hash: _hash);
+          await NetDio.instance.getConvertionList();
       // `_run()`/`NetException` 只检查 HTTP 状态码，不检查 protobuf 里的业务状态码
       // `header.code`（其它几个页面，如 create_bot.dart/create_group.dart，都在
       // 调用点自己判断了这个字段）。这里之前漏掉了同样的判断：HTTP 200 + header.code
@@ -147,11 +148,16 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
         );
         return;
       }
-      _hash = resp.hash;
       final List<ConversationItem> items =
           resp.conversations.map(ConversationItem.new).toList()
             ..sort((a, b) => b.sort.compareTo(a.sort));
-      state = items;
+      state = _activeChatId == null
+          ? items
+          : items
+              .map((ConversationItem item) => item.chatId == _activeChatId
+                  ? item.copyWith(unreadCount: Int64(0), isAt: Int64(0))
+                  : item)
+              .toList();
     } finally {
       loading = false;
     }
@@ -175,10 +181,8 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
         .toList();
   }
 
-  /// 收到 WebSocket 推送消息：找到对应会话，未读数 +1、更新最近一条内容/时间，  /// 并把它挪到列表最前面（置顶效果，模拟"有新消息的会话排最前"）。
-  ///
-  /// TODO(rebuild): 找不到对应 chatId（比如全新会话第一次收到消息）时具体应该
-  /// 怎么处理，反汇编里没有留下证据，这里保守地触发一次 [refresh] 把新会话拉下来。
+  /// 收到 WebSocket 推送消息：更新最近一条内容/时间并挪到最前。
+  /// 自己发的消息、当前正在查看的会话不累加未读；@ 自己时标记 isAt。
   void _onPushMessage(WSMessage message) {
     if (message.header.cmd != WsCmd.pushMessage) {
       return;
@@ -193,12 +197,20 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
     }
     final int index = state.indexWhere((item) => item.chatId == push.chatId);
     if (index < 0) {
+      if (push.chatId == _activeChatId) _dismissOnServer(push.chatId);
       refresh();
       return;
     }
     final ConversationItem old = state[index];
+    final bool self = push.sender.senderId == Global.userInfo.userId;
+    final bool mentionSelf =
+        push.content.at.contains(Global.userInfo.userId);
+    final bool active = push.chatId == _activeChatId;
+    final bool addUnread = !self && !active;
     final ConversationItem updated = old.copyWith(
-      unreadCount: Int64(old.unreadCount + 1),
+      unreadCount:
+          addUnread ? Int64(old.unreadCount + 1) : old.data.unreadCount,
+      isAt: active ? Int64(0) : (mentionSelf ? Int64(1) : old.data.isAt),
       msgTime: push.sendTime,
       sort: Int64(push.sendTime.toInt()),
       conversationContent: push.content.text,
@@ -207,6 +219,9 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
       ..removeAt(index)
       ..insert(0, updated);
     state = next;
+    if (active) {
+      _dismissOnServer(push.chatId);
+    }
   }
 
   /// TODO(rebuild): `invite_apply` / `agree_invite_apply` 两个事件具体会不会
@@ -219,22 +234,35 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
     }
   }
 
-  /// 清除某个会话的未读角标，对应 `NetDio().dismissNotificationApi()`。
-  Future<void> dismissUnread(String chatId, ChatType chatType) async {
+  /// 清除某个会话的未读角标，并调用 `dismissNotificationApi()` 通知服务端已读。
+  Future<void> dismissUnread(String chatId) async {
     final int index = state.indexWhere((item) => item.chatId == chatId);
-    if (index < 0) return;
-    final List<ConversationItem> next = List<ConversationItem>.from(state);
-    next[index] = next[index].copyWith(unreadCount: Int64(0));
-    state = next;
-    try {
-      await NetDio.instance.dismissNotificationApi(
-        chatId: chatId,
-        chatType: chatType,
-      );
-    } catch (_) {
-      // TODO(rebuild): 接口失败时是否要把未读数回滚，反汇编未能确认，这里先不回滚，
-      // 避免用户已经点进去看过之后又重新显示未读角标。
+    if (index >= 0 && (state[index].unreadCount > 0 || state[index].isAt)) {
+      final List<ConversationItem> next = List<ConversationItem>.from(state);
+      next[index] =
+          next[index].copyWith(unreadCount: Int64(0), isAt: Int64(0));
+      state = next;
     }
+    await _dismissOnServer(chatId);
+  }
+
+  Future<void> _dismissOnServer(String chatId) async {
+    try {
+      await NetDio.instance.dismissNotificationApi(chatId: chatId);
+    } catch (_) {
+      // 接口失败不回滚，避免已看过的会话重新出现未读角标。
+    }
+  }
+
+  /// 进入聊天页：记录当前会话并把它标记为已读。
+  void enterChat(String chatId) {
+    _activeChatId = chatId;
+    dismissUnread(chatId);
+  }
+
+  /// 离开聊天页：只有仍停留在该会话时才清掉记录。
+  void leaveChat(String chatId) {
+    if (_activeChatId == chatId) _activeChatId = null;
   }
 
   /// 对应反汇编 `ConversationListNotifier::sortConversationList`：纯本地操作，

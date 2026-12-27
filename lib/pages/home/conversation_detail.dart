@@ -153,6 +153,7 @@ class _ConversationDetailPageState
       ChatType.valueOf(widget.chatType) ?? ChatType.CT_UNKNOWN;
 
   StreamSubscription<TransEvent>? _transSub;
+  ConversationListNotifier? _conversationList;
 
   /// 群成员数 / 机器人关注者数。1.0.12+13 新增，见类文档「1.0.12+13 新增」一节。
   int _headcount = 0;
@@ -160,6 +161,10 @@ class _ConversationDetailPageState
   @override
   void initState() {
     super.initState();
+    _conversationList = ref.read(conversationListProvider.notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _conversationList?.enterChat(widget.chatId);
+    });
     // 新增：fire-and-forget，不 await（和反汇编 initState 不是 async 一致）。
     getCurrentChatInfo();
     _transSub = Global.eventBus.on<TransEvent>().listen(_onTransEvent);
@@ -167,6 +172,7 @@ class _ConversationDetailPageState
 
   @override
   void dispose() {
+    _conversationList?.leaveChat(widget.chatId);
     _transSub?.cancel();
     super.dispose();
   }

@@ -70,13 +70,13 @@ class MessageUnit extends StatelessWidget {
           if (item.senderNickname.isNotEmpty)
             Text(
               item.senderNickname,
-              style: const TextStyle(color: Colors.grey),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
         ] else ...<Widget>[
           if (item.senderNickname.isNotEmpty)
             Text(
               item.senderNickname,
-              style: const TextStyle(color: Colors.grey),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           if (_isBot)
             Container(
