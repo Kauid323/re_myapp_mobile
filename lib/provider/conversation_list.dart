@@ -121,8 +121,25 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
     }
   }
 
-  /// 收到 WebSocket 推送消息：找到对应会话，未读数 +1、更新最近一条内容/时间，
-  /// 并把它挪到列表最前面（置顶效果，模拟"有新消息的会话排最前"）。
+  /// 按关键字过滤当前会话列表，对应反汇编 `ConversationListNotifier::
+  /// searchConversationSortList`（`home.dart` 的搜索框直接调用这个方法名，
+  /// 不是另外一个独立的搜索结果页）。
+  ///
+  /// TODO(rebuild): 反汇编方法体本身是空壳，具体过滤规则（只匹配名称？还是
+  /// 连最近消息内容也算？大小写是否敏感？）没能确认，这里按最通用的实现：
+  /// 名称或最近一条消息内容，大小写不敏感包含匹配，结果维持 [state] 原有的
+  /// 排序。
+  List<ConversationItem> searchConversationSortList(String keyword) {
+    if (keyword.isEmpty) return state;
+    final String lower = keyword.toLowerCase();
+    return state
+        .where((ConversationItem item) =>
+            item.name.toLowerCase().contains(lower) ||
+            item.lastContent.toLowerCase().contains(lower))
+        .toList();
+  }
+
+  /// 收到 WebSocket 推送消息：找到对应会话，未读数 +1、更新最近一条内容/时间，  /// 并把它挪到列表最前面（置顶效果，模拟"有新消息的会话排最前"）。
   ///
   /// TODO(rebuild): 找不到对应 chatId（比如全新会话第一次收到消息）时具体应该
   /// 怎么处理，反汇编里没有留下证据，这里保守地触发一次 [refresh] 把新会话拉下来。

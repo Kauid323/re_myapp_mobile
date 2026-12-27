@@ -34,7 +34,12 @@ import 'package:myapp_mobile/utils/utils.dart';
 
 /// 会话列表页面（对应反汇编 `ConversationListPage` / `_ConversationListPageState`）。
 class ConversationListPage extends ConsumerStatefulWidget {
-  const ConversationListPage({Key? key}) : super(key: key);
+  const ConversationListPage({Key? key, this.searchKeyword = ''})
+      : super(key: key);
+
+  /// 非空时只展示匹配的会话（见 `pages/home/home.dart` 常驻搜索框，对应
+  /// 反汇编 `ConversationListNotifier::searchConversationSortList`）。
+  final String searchKeyword;
 
   @override
   ConsumerState<ConversationListPage> createState() =>
@@ -150,17 +155,27 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final List<ConversationItem> all = ref.watch(conversationListProvider);
     final List<ConversationItem> conversations =
-        ref.watch(conversationListProvider);
+        widget.searchKeyword.isEmpty
+            ? all
+            : ref
+                .read(conversationListProvider.notifier)
+                .searchConversationSortList(widget.searchKeyword);
 
     if (conversations.isEmpty) {
       return RefreshIndicator(
         onRefresh: _onRefresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          children: const <Widget>[
-            SizedBox(height: 120),
-            Center(child: Text('暂无会话', style: TextStyle(color: Colors.grey))),
+          children: <Widget>[
+            const SizedBox(height: 120),
+            Center(
+              child: Text(
+                widget.searchKeyword.isEmpty ? '暂无会话' : '没有找到匹配的会话',
+                style: const TextStyle(color: Colors.grey),
+              ),
+            ),
           ],
         ),
       );

@@ -6,25 +6,36 @@
 // 反汇编证据：
 // - `_HomePageState` 持有一个 `late ConversationListNotifier _conversationListNotifier`
 //   字段，说明 HomePage 自己也会读取会话列表状态（这里用来计算未读数汇总）。
-// - `build()` 里能看到 `AppBar()` 构造、一处 "搜索" 文本常量、一个 "•" 文本常量
-//   （猜测是未读小红点），以及两处 `Instance_IconData`（具体图标枚举值反汇编里
-//   看不到符号名，只有地址引用，无法精确还原是哪个 Icons.xxx）。
+// - `build()` 调用两个独立方法 `navRightButton()`（返回单个 Icon+IconButton+
+//   Padding+Align，图标用 `objs.txt` 里能直接读到的 `IconData(0xe047,
+//   MaterialIcons)` —— 就是 `Icons.add`，点击后 `Navigator.push` 到
+//   `AddFriendRequestPage`，对应已重建的 `FriendAddPage`）和 `_buildLeftSearch()`
+//   （内部真的分配了一个 `TextField()`，`onSubmitted` 调用
+//   `ConversationListNotifier::searchConversationSortList(keyword)`）。
+// - `AppBar()` 构造时传入的具名参数只有 `actions` 和 `elevation`（反汇编参数
+//   描述符 `[0, 0x4, 0x4, 0x2, "actions", 0x3, "elevation", 0x2, null]`），
+//   `elevation` 字面量是 `0.0`；`title` 位置传的是一个**编译期常量 `Text`
+//   实例**（`Obj!Text@8a6431`），不是会随状态切换成 `TextField` 的东西——
+//   之前的实现把"搜索框"和"标题"做成了同一个可切换组件，并且右侧放了两个
+//   图标（搜索开关 + 加好友），这两点都和反汇编证据不符：搜索框是
+//   `_buildLeftSearch()` 单独构建的常驻控件，标题是固定文案，右侧只有
+//   `navRightButton()` 这一个按钮。已按证据改正。
 // - `initState`/生命周期里能看到对 `Global.eventBus` 多次 `.on<...>().listen(...)`
 //   注册，事件名常量字符串明确：
 //   "message_receive" / "message_receive_red_point" / "reload_conversation_list" /
 //   "home_search_input_unfocus"。
 // - **没有**看到 `TabController` / `BottomNavigationBar` / `PageView` /
-//   `IndexedStack` 等任何底部 Tab 容器的痕迹字符串或 widget 分配调用。
+//   `IndexedStack` 等任何底部 Tab 容器的痕迹字符串或 widget 分配调用——这是
+//   指 home.dart 这一个文件本身；真正的底部 Tab 容器在 `pages/my_home.dart`
+//   反汇编里（`TabbarWidget`/`_TabbarWidgetState`，之前被漏读，现已在
+//   `my_home.dart` 里补上）。
 //
 // 偏差说明（与委托任务描述不一致之处，已在任务汇报里重复说明）：
 // 委托描述里认为 HomePage 是"底部 Tab 容器：会话列表/通讯录/推荐/仪表盘"，但反汇编
 // 证据明确显示 home.dart 就是"会话列表"这一个屏幕本身（AppBar + 会话列表 +
 // 搜索框 + 事件监听），并不包含其它 Tab 页面的构造或路由痕迹，也没有任何
 // `pages/contacts`、`pages/recommend`、`pages/dashboard` 的 import/symbol 引用。
-// 按 CONTRACT.md 第 0.2 节"反汇编只读参考但禁止照抄语法"的要求，真正的结构性
-// 事实（这里是"有没有底部 Tab"）应当以反汇编证据为准；因此这里将 HomePage 实现
-// 为会话列表屏，真正的底部 Tab 容器交给 CONTRACT 第 7 节里提到的另一个文件
-// `pages/my_home.dart`（不在本次任务范围内）去做。
+// 真正的底部 Tab 容器就是上面提到的 `my_home.dart` 里的 `TabbarWidget`。
 
 import 'dart:async';
 
@@ -55,7 +66,9 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   final TextEditingController _searchController = TextEditingController();
-  bool _searching = false;
+
+  /// 搜索框当前的关键字；非空时 [ConversationListPage] 只展示匹配的会话。
+  String _searchKeyword = '';
 
   StreamSubscription<TransEvent>? _eventSub;
 
@@ -86,21 +99,22 @@ class _HomePageState extends ConsumerState<HomePage> {
     super.dispose();
   }
 
+  /// 对应反汇编 `navRightButton()` 的点击回调：`Navigator.push` 到
+  /// `AddFriendRequestPage`（已重建为 [FriendAddPage]）。
   void _openAddFriend() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const FriendAddPage()),
     );
   }
 
-  void _toggleSearch() {
-    setState(() {
-      _searching = !_searching;
-      if (!_searching) {
-        _searchController.clear();
-        // 对应反汇编里能看到的 "home_search_input_unfocus" 事件广播。
-        Global.eventBus.fire(const TransEvent('home_search_input_unfocus', ''));
-      }
-    });
+  void _onSearchChanged(String value) {
+    setState(() => _searchKeyword = value);
+  }
+
+  void _onSearchSubmitted(String keyword) {
+    // 对应反汇编里能看到的 "home_search_input_unfocus" 事件广播。
+    FocusScope.of(context).unfocus();
+    Global.eventBus.fire(const TransEvent('home_search_input_unfocus', ''));
   }
 
   @override
@@ -128,42 +142,57 @@ class _HomePageState extends ConsumerState<HomePage> {
     });
 
     return Scaffold(
+      // title 是固定文案、居中（反汇编里 title 传的是编译期常量 Text 实例，
+      // 不会随状态切换；centerTitle 这个布尔本身反汇编读不出来，但用户直接
+      // 确认过真机上标题是居中的，这里按直接观察到的真实表现设置，比按平台
+      // 默认值瞎猜更可靠）。elevation 字面量 0.0 有反汇编依据。
       appBar: AppBar(
-        title: _searching
-            ? TextField(
-                controller: _searchController,
-                autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  hintText: '搜索',
-                  hintStyle: TextStyle(color: Colors.white70),
-                  border: InputBorder.none,
-                ),
-                onSubmitted: (String keyword) {
-                  // TODO(rebuild): 反汇编里能确认存在 "home_search_input_unfocus"
-                  // 事件，但搜索结果具体跳转到哪个页面无法在 home.dart 里定位到，
-                  // 这里只做最小可用实现：收起搜索框，具体搜索结果 UI 留待后续。
-                  Global.eventBus
-                      .fire(const TransEvent('home_search_input_unfocus', ''));
-                  setState(() => _searching = false);
-                },
-              )
-            : const Text('会话'),
+        title: const Text('会话'),
+        centerTitle: true,
+        elevation: 0,
         actions: <Widget>[
+          // 对应反汇编 navRightButton()：只有这一个按钮，图标是 objs.txt 里
+          // 读到的 IconData(0xe047) == Icons.add。
           IconButton(
-            icon: Icon(_searching ? Icons.close : Icons.search),
-            tooltip: '搜索',
-            onPressed: _toggleSearch,
+            icon: const Icon(Icons.add),
+            tooltip: '添加好友',
+            onPressed: _openAddFriend,
           ),
-          if (!_searching)
-            IconButton(
-              icon: const Icon(Icons.person_add_alt_1),
-              tooltip: '寻找好友',
-              onPressed: _openAddFriend,
-            ),
         ],
       ),
-      body: const ConversationListPage(),
+      // 搜索框是 _buildLeftSearch() 单独构建的常驻控件，在标题栏下面，不是
+      // 标题栏本身的一部分、也不需要点按钮才出现。反汇编里 onSubmitted 调用
+      // 的是 ConversationListNotifier.searchConversationSortList(keyword)，
+      // 这里透传给 ConversationListPage 做本地过滤展示；具体过滤规则反汇编
+      // 方法体是空壳，没能确认，按"名称或最近消息包含关键字"这个最通用的
+      // 实现，见 provider/conversation_list.dart 里的方法注释。
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: '搜索',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                isDense: true,
+                filled: true,
+                fillColor: Colors.grey.shade100,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onChanged: _onSearchChanged,
+              onSubmitted: _onSearchSubmitted,
+            ),
+          ),
+          Expanded(
+            child: ConversationListPage(searchKeyword: _searchKeyword),
+          ),
+        ],
+      ),
     );
   }
 }
