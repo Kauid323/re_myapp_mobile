@@ -147,6 +147,7 @@
 //   （没有任何可观察的行为），直接在本文件头部注释说明即可，不新增死代码。
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
