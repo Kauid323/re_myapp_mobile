@@ -151,10 +151,12 @@ class _HomePageState extends ConsumerState<HomePage> {
         centerTitle: true,
         elevation: 0,
         actions: <Widget>[
-          // 对应反汇编 navRightButton()：只有这一个按钮，图标是 objs.txt 里
-          // 读到的 IconData(0xe047) == Icons.add。
+          // 对应反汇编 navRightButton()：只有这一个按钮，图标码点 0xe047
+          // （objs.txt）直接还原，不猜测对应的具名 Icons.xxx 常量（不同
+          // Flutter 版本的 Material Icons 字体码点可能不一致，直接用
+          // IconData 更可靠）。
           IconButton(
-            icon: const Icon(Icons.add),
+            icon: const Icon(IconData(0xe047, fontFamily: 'MaterialIcons')),
             tooltip: '添加好友',
             onPressed: _openAddFriend,
           ),

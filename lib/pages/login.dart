@@ -62,6 +62,13 @@ class _LoginPageState extends State<LoginPage> {
   /// 对应 [Global.saveToken] 的 `remember` 参数。
   bool _remember = true;
 
+  /// 服务协议/隐私政策勾选框。反汇编 `_login()`/`_emailLogin()` 在校验手机号/
+  /// 验证码（或邮箱/密码）之后、真正发起网络请求之前，有一步专门检查这个
+  /// 布尔字段，没勾选会弹 "服务协议和隐私政策未勾选" 这个反汇编里能直接读到
+  /// 的 toast 文案——之前的重建完全漏掉了这个字段和这一步校验。默认 false
+  /// （必须手动勾选），比默认 true 更安全。
+  bool _agreed = false;
+
   bool _submitting = false;
 
   // 手机号登录
@@ -142,6 +149,12 @@ class _LoginPageState extends State<LoginPage> {
       _toast('请填写验证码');
       return;
     }
+    // 反汇编 _login() 在这两步校验之后、发起网络请求之前，专门检查了
+    // 协议勾选框，没勾选会弹这条能直接读到的 toast 文案。
+    if (!_agreed) {
+      _toast('服务协议和隐私政策未勾选');
+      return;
+    }
     setState(() => _submitting = true);
     try {
       final response = await NetDio.instance.captchaLoginApi(
@@ -178,6 +191,10 @@ class _LoginPageState extends State<LoginPage> {
     }
     if (password.isEmpty) {
       _toast('请输入密码');
+      return;
+    }
+    if (!_agreed) {
+      _toast('服务协议和隐私政策未勾选');
       return;
     }
     setState(() => _submitting = true);
@@ -572,16 +589,60 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  /// “记住登录状态”勾选行。对应反汇编 `_LoginPageState::_buildCheckView`，
-  /// 文案“   15天内自动登录”是反汇编里能直接读到的原文（含前导空格）。
+  /// 协议勾选 + 记住登录状态勾选，两行。对应反汇编 `_LoginPageState::
+  /// _buildCheckView`：之前的实现只有"记住登录"这一行，而且用的是默认
+  /// Material `Checkbox`——反汇编里这两行用的其实是同一种自定义实现：
+  /// 根据对应布尔值用 `GestureDetector` 切换显示
+  /// `images/login/login_check_true.png` / `login_check_false.png` 这两张
+  /// 真实图片（已从原 APK 解出放在 `images/login/` 下），不是系统 Checkbox。
+  /// 完整漏掉的第一行是"   我已阅读并同意《服务协议》和《隐私政策》"（两个
+  /// 文案都是反汇编里直接读到的字面量），现在补上。
   Widget _buildCheckView() {
-    return Row(
-      children: [
-        Checkbox(
-          value: _remember,
-          onChanged: (v) => setState(() => _remember = v ?? true),
+    Widget checkIcon(bool checked, VoidCallback onTap) {
+      return GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 16,
+          height: 16,
+          child: Image.asset(
+            checked
+                ? 'images/login/login_check_true.png'
+                : 'images/login/login_check_false.png',
+          ),
         ),
-        const Text('15天内自动登录', style: TextStyle(fontSize: 12)),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            checkIcon(_agreed, () => setState(() => _agreed = !_agreed)),
+            const Text('   我已阅读并同意', style: TextStyle(fontSize: 14)),
+            // 反汇编里这两个 TextButton 的点击回调指向一个空壳闭包（AOT
+            // 优化后等价于 no-op），没能确认真实点击后打开的协议页面/链接，
+            // 这里先吞掉点击，不假装跳到一个不存在的协议详情页。
+            TextButton(
+              onPressed: () {},
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              child: const Text('服务协议', style: TextStyle(fontSize: 14)),
+            ),
+            const Text('和', style: TextStyle(fontSize: 14)),
+            TextButton(
+              onPressed: () {},
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              child: const Text('隐私政策', style: TextStyle(fontSize: 14)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: <Widget>[
+            checkIcon(_remember, () => setState(() => _remember = !_remember)),
+            const Text('   15天内自动登录', style: TextStyle(fontSize: 14)),
+          ],
+        ),
       ],
     );
   }

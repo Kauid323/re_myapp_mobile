@@ -22,7 +22,10 @@ import 'package:myapp_mobile/utils/utils.dart';
 /// `chatId`、`isAdd`（是否已经是好友/已加入）、`isApply`（是否已经申请中，
 /// 对应点击后 "请求已发送" 这个反汇编里能直接读到的文案）。
 class RecommendItem {
-  const RecommendItem({
+  // 不能是 const 构造函数：isAdd/isApply 是可变字段（申请成功后要在原地更新
+  // 这两个布尔值，不重新创建整个对象），之前标了 const 但这是矛盾的，
+  // dart 编译器本来就会拒绝——这不是反汇编证据，是纯粹的笔误。
+  RecommendItem({
     required this.chatId,
     required this.nickname,
     required this.avatarUrl,
@@ -159,7 +162,9 @@ class _RecommendPageState extends State<RecommendPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('推荐关注')),
+      // 标题文案：objs.txt 里 Obj!Text@8a6481 的真实字面量就是"推荐"两个字，
+      // 不是"推荐关注"（之前按业务语义补的词，已改正）。
+      appBar: AppBar(title: const Text('推荐')),
       body: _buildBody(),
     );
   }

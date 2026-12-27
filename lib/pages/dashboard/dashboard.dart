@@ -188,8 +188,11 @@ class _DashboardPageState extends State<DashboardPage> {
       appBar: AppBar(
         title: const Text('我'),
         actions: <Widget>[
+          // 图标码点 0xe57f（objs.txt: Obj!IconData@896671）直接还原，不猜测
+          // 对应的具名 Icons.xxx 常量——之前用的 Icons.settings_outlined 是
+          // 猜的，codepoint 对不上真实证据。
           IconButton(
-            icon: const Icon(Icons.settings_outlined),
+            icon: const Icon(IconData(0xe57f, fontFamily: 'MaterialIcons')),
             onPressed: _goSetting,
           ),
         ],

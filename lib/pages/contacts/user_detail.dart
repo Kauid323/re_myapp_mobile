@@ -33,6 +33,7 @@ import 'package:flutter/material.dart';
 
 import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
 
@@ -106,7 +107,13 @@ class _UserDetailPageState extends State<UserDetailPage> {
     if (_applying) return;
     setState(() => _applying = true);
     try {
-      await NetDio.instance.applyFriendApi(userId: widget.userId);
+      // applyFriendApi 真实参数是 chatId + chatType（同一个接口承担加好友/
+      // 加群两种申请，见 friend_add_page.dart 的用法），不是 userId——这里
+      // 是用户详情页发起加好友，chatType 固定传 CT_P2P。
+      await NetDio.instance.applyFriendApi(
+        chatId: widget.userId,
+        chatType: ChatType.CT_P2P,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('申请成功')));
