@@ -49,7 +49,9 @@ dependencies:
                                     # pub get 会直接报 version solving failed；2.0.3+1 同样带
                                     # "Flutter 3.0 support"，且 SDK 约束落在 <2.18.0 窗口内。
   path_provider: ^2.0.11
-  device_info_plus: ^8.0.0
+  device_info_plus: 4.1.2          # 修正：^8.0.0 发布于 2022-10，依赖 ffi ^2.0.1，与
+                                    # file_picker 4.x 要求的 ffi ^1.1.2 冲突。4.1.2（2022-08-14）
+                                    # 不直接依赖 ffi，落在构建窗口内。
   package_info_plus: 1.4.2        # 修正：^3.0.2 发布于 2022-11，晚于本工程推定的构建窗口
                                     # （Flutter 3.0.0/3.0.1，2022-05），且依赖 ffi ^2.0.1，
                                     # 与 file_picker 4.x 要求的 ffi ^1.1.2 冲突，pub get 失败。
