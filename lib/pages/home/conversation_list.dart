@@ -77,11 +77,15 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
   }
 
   void _openConversation(ConversationItem item) {
+    // `ConversationDetailPage.chatType` 是 `int`（反汇编原始类型，`chat-core`
+    // 子任务内部再用 `ChatType.valueOf()` 转回枚举，见 conversation_detail.dart
+    // 顶部文档）；`ConversationItem.chatType` 是 proto `ChatType` 枚举，这里用
+    // `.value` 转成 int，不是直接传枚举。
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ConversationDetailPage(
           chatId: item.chatId,
-          chatType: item.chatType,
+          chatType: item.chatType.value,
           title: item.name,
         ),
       ),

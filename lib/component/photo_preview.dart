@@ -188,7 +188,10 @@ class _PhotoPreviewState extends State<PhotoPreviewPage> {
 
     if (isSuccess) {
       // 成功分支：反汇编里是先关闭弹层，再弹 toast。
-      if (sheetContext.mounted) {
+      // 注意：`BuildContext.mounted` 是 Flutter 3.7 才加的 getter，这个工程
+      // 编译目标是 3.0.1，用不了；改用 `_PhotoPreviewState` 自己的
+      // `State.mounted`，语义等价（判断宿主 State 是否还在树里）。
+      if (mounted) {
         Navigator.of(sheetContext).pop();
       }
       BotToast.showText(text: '保存成功');

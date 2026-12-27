@@ -385,8 +385,10 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _mobileController,
           keyboardType: TextInputType.phone,
+          // 堆转储 Obj!InputDecoration@8c64f1 核实：真实字段是 hintText
+          // "请输入手机号"（浅灰色 0xffa8a8aa 占位样式），不是 labelText。
           decoration: const InputDecoration(
-            labelText: '手机号',
+            hintText: '请输入手机号',
             border: OutlineInputBorder(),
           ),
         ),
@@ -397,8 +399,9 @@ class _LoginPageState extends State<LoginPage> {
               child: TextField(
                 controller: _mobileCodeController,
                 keyboardType: TextInputType.number,
+                // 堆转储 Obj!InputDecoration@8c6421 核实：hintText "请输入短信验证码"。
                 decoration: const InputDecoration(
-                  labelText: '验证码',
+                  hintText: '请输入短信验证码',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -448,8 +451,9 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _emailController,
           keyboardType: TextInputType.emailAddress,
+          // 堆转储 Obj!InputDecoration@8c6281 核实：hintText "请输入邮箱"。
           decoration: const InputDecoration(
-            labelText: '邮箱',
+            hintText: '请输入邮箱',
             border: OutlineInputBorder(),
           ),
         ),
@@ -457,8 +461,9 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _passwordController,
           obscureText: true,
+          // 堆转储 Obj!InputDecoration@8c60e1 核实：hintText "请输入密码"。
           decoration: const InputDecoration(
-            labelText: '请输入密码',
+            hintText: '请输入密码',
             border: OutlineInputBorder(),
           ),
         ),
@@ -501,8 +506,9 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _registerEmailController,
           keyboardType: TextInputType.emailAddress,
+          // 堆转储 Obj!InputDecoration@8c6281 核实：hintText "请输入邮箱"。
           decoration: const InputDecoration(
-            labelText: '邮箱',
+            hintText: '请输入邮箱',
             border: OutlineInputBorder(),
           ),
         ),
@@ -513,8 +519,9 @@ class _LoginPageState extends State<LoginPage> {
               child: TextField(
                 controller: _registerCodeController,
                 keyboardType: TextInputType.number,
+                // 堆转储 Obj!InputDecoration@8c61b1 核实：hintText "请输入邮箱验证码"。
                 decoration: const InputDecoration(
-                  labelText: '验证码',
+                  hintText: '请输入邮箱验证码',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -531,8 +538,9 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _registerPasswordController,
           obscureText: true,
+          // 堆转储 Obj!InputDecoration@8c60e1 核实：hintText "请输入密码"。
           decoration: const InputDecoration(
-            labelText: '请填写密码',
+            hintText: '请输入密码',
             border: OutlineInputBorder(),
           ),
         ),
@@ -557,8 +565,9 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _forgetEmailController,
           keyboardType: TextInputType.emailAddress,
+          // 堆转储 Obj!InputDecoration@8c6281 核实：hintText "请输入邮箱"。
           decoration: const InputDecoration(
-            labelText: '邮箱',
+            hintText: '请输入邮箱',
             border: OutlineInputBorder(),
           ),
         ),
@@ -569,8 +578,9 @@ class _LoginPageState extends State<LoginPage> {
               child: TextField(
                 controller: _forgetCodeController,
                 keyboardType: TextInputType.number,
+                // 堆转储 Obj!InputDecoration@8c61b1 核实：hintText "请输入邮箱验证码"。
                 decoration: const InputDecoration(
-                  labelText: '验证码',
+                  hintText: '请输入邮箱验证码',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -587,8 +597,11 @@ class _LoginPageState extends State<LoginPage> {
         TextField(
           controller: _forgetPasswordController,
           obscureText: true,
+          // 堆转储 Obj!InputDecoration@8c6351 核实：hintText "请输入新密码"
+          // （忘记密码视图的新密码字段，和登录/注册视图共用的"请输入密码"
+          // 是不同的池化实例）。
           decoration: const InputDecoration(
-            labelText: '请填写密码',
+            hintText: '请输入新密码',
             border: OutlineInputBorder(),
           ),
         ),
@@ -656,7 +669,9 @@ class _LoginPageState extends State<LoginPage> {
                 title: '用户协议',
               ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              child: const Text('服务协议', style: TextStyle(fontSize: 14)),
+              // 反汇编堆转储核实按钮可见文案 Obj!Text@8d3a51 = "用户协议"
+              // （与 WebView 标题一致，原实现错写成"服务协议"）。
+              child: const Text('用户协议', style: TextStyle(fontSize: 14)),
             ),
             const Text('和', style: TextStyle(fontSize: 14)),
             TextButton(
@@ -665,7 +680,9 @@ class _LoginPageState extends State<LoginPage> {
                 title: '隐私协议',
               ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              child: const Text('隐私政策', style: TextStyle(fontSize: 14)),
+              // 反汇编堆转储核实按钮可见文案 Obj!Text@8d3a01 = "隐私协议"
+              // （原实现错写成"隐私政策"）。
+              child: const Text('隐私协议', style: TextStyle(fontSize: 14)),
             ),
           ],
         ),

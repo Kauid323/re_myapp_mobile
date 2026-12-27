@@ -36,7 +36,7 @@ import 'package:myapp_mobile/pages/contacts/mail_list.dart' show MailListPage;
 import 'package:myapp_mobile/pages/recommend/recommend.dart' show RecommendPage;
 import 'package:myapp_mobile/pages/dashboard/dashboard.dart' show DashboardPage;
 import 'package:myapp_mobile/provider/home_notifier.dart' show HomeNotifier;
-import 'package:myapp_mobile/proto/user.pb.dart' show User;
+import 'package:myapp_mobile/proto/user.pb.dart' show User, UserInfoResponse;
 import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 
 /// 跨子任务对接（2026-12-27）：`pages/dashboard/` 那批文件（`dashboard.dart`/
