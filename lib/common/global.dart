@@ -4,6 +4,9 @@ import 'package:event_bus/event_bus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:myapp_mobile/proto/common/common.pbenum.dart';
+import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/proto/friend.pb.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
 
 /// `TransEvent` 在 `common/global.dart` 的反汇编里确实是空壳声明
@@ -55,6 +58,29 @@ abstract class Global {
   /// App 生命周期状态。
   static AppLifecycleState appLifecycleState = AppLifecycleState.resumed;
 
+  // --- 1.0.12+13 版反汇编新增的六个字段 --------------------------------
+  // 旧版本（1.0.4+5）的 Global 完全没有这六个字段；新反汇编里
+  // `getFriends()` 方法把通讯录接口返回的列表按 chat_type 分成三组，分别
+  // 存进下面这三对 "List + Map"。证据链见 [getFriends] 的注释。
+  /// 好友列表（`AddressBookItem.chatType == ChatType.CT_P2P` 的那一组）。
+  static List<AddressBookInfo> friends = <AddressBookInfo>[];
+
+  /// 群聊列表（`chatType == ChatType.CT_GROUP` 的那一组）。
+  static List<AddressBookInfo> groups = <AddressBookInfo>[];
+
+  /// 机器人列表（`chatType == ChatType.CT_BOT` 的那一组）。
+  static List<AddressBookInfo> bots = <AddressBookInfo>[];
+
+  /// 以 `AddressBookInfo.id` 为 key 的好友速查表，和 [friends] 同步更新。
+  static Map<String, AddressBookInfo> friendsMap = <String, AddressBookInfo>{};
+
+  /// 以 `AddressBookInfo.id` 为 key 的群聊速查表，和 [groups] 同步更新。
+  static Map<String, AddressBookInfo> groupsMap = <String, AddressBookInfo>{};
+
+  /// 以 `AddressBookInfo.id` 为 key 的机器人速查表，和 [bots] 同步更新。
+  static Map<String, AddressBookInfo> botsMap = <String, AddressBookInfo>{};
+
+
   static const String _kTokenKey = 'token';
   static const String _kTokenExpireTimeKey = 'tokenExpireTime';
 
@@ -88,6 +114,14 @@ abstract class Global {
   /// 对应反汇编里的异步 `init()`：先 `SharedPreferences.getInstance()`，
   /// 再读 token / tokenExpireTime，若未过期则恢复 token，最后读通知开关
   /// （默认 true）。
+  ///
+  /// **1.0.12+13 新增且需要特别注意的一点**：`init()` 末尾反汇编里确实多了
+  /// 一条 `bl Global::getFriends` 调用，但紧接着就是
+  /// `_completeWithNoFutureOnAsyncReturn`（也就是 `init()` 自己 return 了），
+  /// **中间没有 `_awaitHelper()`**——也就是说 `init()` 并没有 `await`
+  /// `getFriends()`，是"调用后不等待就返回"（fire-and-forget）。这里原样
+  /// 还原这个真实行为：调用 [getFriends] 但不加 `await`，不要"顺手"替它
+  /// 补上 await（那是编造，不是反汇编里的真实控制流）。
   static Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     final String? savedToken = _prefs?.getString(_kTokenKey);
@@ -105,6 +139,59 @@ abstract class Global {
       }
     }
     notification = _prefs?.getBool(_kNotificationKey) ?? true;
+    // 不加 await：和反汇编的真实控制流一致，见上方方法注释。
+    // ignore: unawaited_futures
+    getFriends();
+  }
+
+  /// 拉取通讯录（好友/群聊/机器人），按 `chat_type` 分组后分别填进
+  /// [friends]/[groups]/[bots] 和对应的 Map。
+  ///
+  /// 这是 1.0.12+13 版反汇编里新增的方法，完整调用链是：
+  /// 1. `NetDio().addressBookListApi()`（await）；
+  /// 2. 取其 `AddressBookResponse.list`（`List<AddressBookItem>`，每个
+  ///    `AddressBookItem` 自带一个 `chatType` 和自己的 `list`
+  ///    （`List<AddressBookInfo>`）——注意这是"外层按组、组内再有一份列表"
+  ///    的结构，不是一个拍平的大列表，字段名已经用 `lib/proto/friend.pb.dart`
+  ///    核对过，和 full.proto 第 740 行附近的 `AddressBookItem`/
+  ///    `AddressBookResponse` 定义完全一致）；
+  /// 3. 对 `response.list` 里的每个 `AddressBookItem`，按
+  ///    `item.chatType` 三选一分支（反汇编里的比较顺序就是下面 switch 的
+  ///    顺序：先测 P2P，再测 BOT，最后测 GROUP，不是按 ChatType 的数值
+  ///    1/2/3 顺序，原样保留，不替作者"整理"成数值顺序）：
+  ///    - `ChatType.CT_P2P` → `item.list` 整体赋给 [friends]，并对其中
+  ///      每个 `AddressBookInfo` 执行 `friendsMap[info.id] = info`；
+  ///    - `ChatType.CT_BOT` → 同理赋给 [bots] / [botsMap]；
+  ///    - `ChatType.CT_GROUP` → 同理赋给 [groups] / [groupsMap]；
+  ///    - 其它取值（比如 `CT_UNKNOWN`）：反汇编里没有对应分支，直接跳过
+  ///      不处理。
+  static Future<void> getFriends() async {
+    final AddressBookResponse response = await NetDio().addressBookListApi();
+    for (final AddressBookItem item in response.list) {
+      switch (item.chatType) {
+        case ChatType.CT_P2P:
+          friends = item.list;
+          friendsMap = <String, AddressBookInfo>{
+            for (final AddressBookInfo info in item.list) info.id: info,
+          };
+          break;
+        case ChatType.CT_BOT:
+          bots = item.list;
+          botsMap = <String, AddressBookInfo>{
+            for (final AddressBookInfo info in item.list) info.id: info,
+          };
+          break;
+        case ChatType.CT_GROUP:
+          groups = item.list;
+          groupsMap = <String, AddressBookInfo>{
+            for (final AddressBookInfo info in item.list) info.id: info,
+          };
+          break;
+        default:
+          // 反汇编里没有对应分支，原样跳过。
+          break;
+      }
+    }
   }
 
   /// 保存 token。

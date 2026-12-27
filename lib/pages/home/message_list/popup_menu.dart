@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:myapp_mobile/models/message.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
 
 /// 长按消息弹出的操作菜单。
@@ -26,11 +27,43 @@ import 'package:myapp_mobile/provider/message_list_notifier.dart';
 ///   浮层动画）在这个反汇编文件里主要是纯布局信息，没有调用链证据能确认
 ///   具体被包装成什么样子。
 ///
-/// **本文件采用的重建方式**：按任务描述里列出的菜单项（复制/撤回/引用
-/// （这里用"回复"）/转发/删除）做了一个用标准 `showModalBottomSheet`
-/// 实现的操作菜单，不依赖 `w_popup_menu` 包的具体 API（避免因为不确定
-/// 该包真实签名导致编译不过），具体图标/文案/样式都是最小可用实现，不代表
-/// 已确认的原始视觉效果。
+/// **本文件采用的重建方式**：按任务描述里列出的菜单项（复制/撤回/引用/
+/// 转发/删除）做了一个用标准 `showModalBottomSheet` 实现的操作菜单，不依赖
+/// `w_popup_menu` 包的具体 API（避免因为不确定该包真实签名导致编译不过），
+/// 具体图标/样式都是最小可用实现，不代表已确认的原始视觉效果。
+///
+/// **2026-12-27 云湖 1.0.12+13 新版本更新（新反汇编
+/// `out/asm/.../message_list.dart`，比旧版本 +581 行）**：
+/// - 新增了确凿的字符串证据：长按菜单的 `onLongPress` 结果分发闭包里新增了
+///   一支按菜单项文本 `"引用"` 匹配的分支（紧挨着已有的 `"复制全部"`/
+///   `"撤回"` 分支，同一个 switch 结构），说明这个版本的长按菜单新增了
+///   "引用"菜单项。这个分支的证据链很完整：
+///   1. 按 `item.contentType` switch 出一段"引用预览文本"：
+///      `ContentType.CONTENT_TYPE_TEXT` -> `"$senderNickname:$text"`
+///      （反汇编里是 `(昵称) + ":" + Content.text` 两次字符串 `+`，
+///      具体昵称是从哪个对象上取的在当前读取范围内无法 100% 确认是不是
+///      `Sender.senderNickname`，但语义上最贴合——这里按这个推断实现）；
+///      `CONTENT_TYPE_IMAGE` -> `"图片消息"`；`CONTENT_TYPE_MARKDOWN` ->
+///      `"MARKDOWN消息"`；`CONTENT_TYPE_FILE` -> `"文件消息"`；
+///      `CONTENT_TYPE_FORM` -> `"表单消息"`；其它类型 -> `""`（和旧版本
+///      一样，这个 switch 到 FORM 为止没有 VIDEO/AUDIO 等分支）。
+///   2. 算出预览文本后，调用
+///      `context.read<MessageListNotifier>().setParentId(item.msgId, 预览文本)`。
+/// - 这两点和已经落地的 `lib/provider/message_list_notifier.dart`
+///   （该文件自己的改动记录里也写了同一个新版本的 `setParentId(a, b)` 新增
+///   方法）完全对得上：`a` = 被引用消息的 `msgId`，`b` = 上面这段按
+///   `ContentType` 生成的预览文本——**这解了那个文件里关于第二个参数
+///   （`replyToExtra`）具体语义"没有确凿证据"的疑问**：它就是"引用预览文本"，
+///   不是别的东西。已经在任务汇报里把这个发现同步给负责那个文件的子任务。
+/// - 原始实现里这个 switch-分发逻辑是写在 `message_list.dart` 的
+///   `renderItemRegular` 内部闭包里的（和 `"撤回"` 分支同一个函数），不是在
+///   `popup_menu.dart`（原始 `popup_menu.dart` 这个版本只有 `WPopupMenu`/
+///   `MenuPopWidget` 的类声明顺序变了，没有新增业务字符串，已单独核对过）。
+///   本工程的架构选择是把"长按菜单各选项按钮文案 + 点击后的业务动作"都收敛
+///   在这个 `PopupMenu` 里（而不是像原始实现那样散落在
+///   `message_list.dart` 的匿名闭包里），所以这个新证据被还原到了这个文件，
+///   而不是 `message_list.dart`——这是和原始文件边界不一致的地方，之前的
+///   "撤回"逻辑落地时已经是这个架构选择，这次保持一致。
 class PopupMenu extends StatelessWidget {
   const PopupMenu({
     Key? key,
@@ -123,6 +156,51 @@ class PopupMenu extends StatelessWidget {
     }
   }
 
+  /// 按 [ContentType] 生成"引用预览文本"。
+  ///
+  /// 对应反汇编证据见类注释 2026-12-27 条目：TEXT 用 `"昵称:正文"`，
+  /// IMAGE/MARKDOWN/FILE/FORM 用固定占位文案，其它类型没有对应分支、
+  /// 退化成空字符串（和反汇编里这个 switch 的覆盖范围完全一致，没有凭空
+  /// 扩展到 VIDEO/AUDIO 等反汇编没出现过的分支）。
+  static String _buildQuotePreviewText(MessageItem item) {
+    switch (item.contentType) {
+      case ContentType.CONTENT_TYPE_TEXT:
+        // TODO(rebuild): 反汇编能确认是"某个昵称" + ":" + `Content.text`
+        // 两次字符串拼接，但具体昵称取自哪个对象在当前读取范围内无法
+        // 100% 确认是 `item.senderNickname`（最贴合语义的推断），不排除
+        // 实际取的是别的字段。
+        return '${item.senderNickname}:${item.content.text}';
+      case ContentType.CONTENT_TYPE_IMAGE:
+        return '图片消息';
+      case ContentType.CONTENT_TYPE_MARKDOWN:
+        return 'MARKDOWN消息';
+      case ContentType.CONTENT_TYPE_FILE:
+        return '文件消息';
+      case ContentType.CONTENT_TYPE_FORM:
+        return '表单消息';
+      default:
+        return '';
+    }
+  }
+
+  /// "引用"操作：记录被引用消息的 id + 预览文本到
+  /// `MessageListNotifier.setParentId`，下一条发送的消息会把
+  /// `被引用消息 id` 带进 `Content.parent`（真实逻辑见
+  /// `message_list_notifier.dart::sendText`）。
+  ///
+  /// 对应反汇编证据见类注释 2026-12-27 条目。
+  void _quote(BuildContext context, WidgetRef ref) {
+    Navigator.of(context).pop();
+    final String previewText = _buildQuotePreviewText(item);
+    ref.read(messageListProvider.notifier).setParentId(item.msgId, previewText);
+    // 反汇编里这一步之后原始实现还顺手把首页"教学提示"面板的显示状态设成
+    // false（`isShowInstructionProvider` 的 `StateController<bool>`），
+    // 这个状态属于 `pages/my_home.dart`，不在本次允许修改的 4 个文件范围内，
+    // 这里不处理；[onReply] 回调留给调用方（`MessageListPage`）做"引用后
+    // 聚焦输入框"之类的后续 UI 动作，不是反汇编逐字节还原，是合理的交互补全。
+    onReply?.call(item);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool allowRecall = canRecall(item, isSelf);
@@ -141,12 +219,9 @@ class PopupMenu extends StatelessWidget {
                   onTap: () => _copy(context),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.reply),
-                  title: const Text('回复'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    onReply?.call(item);
-                  },
+                  leading: const Icon(Icons.format_quote),
+                  title: const Text('引用'),
+                  onTap: () => _quote(context, ref),
                 ),
                 ListTile(
                   leading: const Icon(Icons.forward),

@@ -15,6 +15,7 @@ import 'package:myapp_mobile/proto/bot.pb.dart';
 import 'package:myapp_mobile/proto/conversation.pb.dart';
 import 'package:myapp_mobile/proto/friend.pb.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
+import 'package:myapp_mobile/proto/medal.pb.dart';
 
 /// 统一网络异常：网络层出现的异常（连接失败/超时/非 2xx 状态码等）都包装成这个类型抛出，
 /// 调用方只需要 catch 这一种异常即可。
@@ -465,6 +466,15 @@ class NetDio {
   }
 
   /// 发送消息，对应 proto `MsgSendRequest`/`MsgSendResponse`。
+  //
+  // 版本说明（2026-12-27，1.0.12+13 对比发现）：旧版（1.0.11-）反汇编里
+  // `MsgSendRequest` 构造只设置到 `instructionId` 为止（6 个字段）；新版反汇编
+  // 新增了对 `parentId=()` 的调用（第 7 个字段），对应 full.proto 里本来就存在的
+  // `MsgSendRequest.parent_id`（字段 8，"引用信息 ID"）—— 说明新版 App 的发送消息
+  // 界面开始支持"引用/回复某条消息"。因为本方法签名一直是直接接收调用方构造好的
+  // `MsgSendRequest request`（而不是在这里按参数拼字段），`parentId` 本来就是
+  // `MsgSendRequest` 这个 proto 类已有的字段，调用方按需赋值即可，apis.dart 这层
+  // 不需要改签名。
   Future<MsgSendResponse> sendMessage(MsgSendRequest request) {
     return _run<MsgSendResponse>(
       () => dioProto.post('v1/msg/send-message', data: request.writeToBuffer()),
@@ -720,6 +730,20 @@ class NetDio {
     return _run<Response>(
       () => dio.get('v1/misc/qiniu-token', queryParameters: query),
       (resp) => resp,
+    );
+  }
+
+  /// 获取勋章列表。1.0.12+13 新增接口，对应反汇编 `NetDio::getMedalList`。
+  /// 路径 `v1/user/medal`，走 protobuf 实例，构造一个空的 `MedalListRequest()`
+  /// （反汇编里该方法不接收任何外部参数，构造函数体内也只是 new 了一个默认的
+  /// `MedalListRequest`，没有往里塞任何字段），响应用 proto-rebuild 新建的
+  /// `MedalListResponse`（`lib/proto/medal.pb.dart`，这个消息 full.proto 正文里
+  /// 没有，是按新版反汇编单独重建的）。
+  Future<MedalListResponse> getMedalList() {
+    final request = MedalListRequest();
+    return _run<MedalListResponse>(
+      () => dioProto.post('v1/user/medal', data: request.writeToBuffer()),
+      (resp) => MedalListResponse.fromBuffer(_bytes(resp)),
     );
   }
 

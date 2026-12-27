@@ -1,23 +1,46 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/dashboard.dart）重建的"我"/个人中心首屏，
-// 不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：类名
-// （DashboardPage / _DashboardPageState）、UI 大致结构（顶部"ID："展示 +
-// 一个 `_buildLeftView` 方法 + "修改头像"/"修改昵称"/"添加好友"/"创建群聊"/
-// "创建机器人"几个入口）、调用链（各入口通过
-// `Navigator.push(MaterialPageRoute(...))` 跳转到对应页面）。
+// 本文件是基于已落地真实文件（common/global.dart、net/apis.dart、
+// proto/user.pb.dart、proto/medal.pb.dart、common/widget.dart）和 Dart AOT
+// 反汇编痕迹重建的"我"/个人中心首屏，不是对原 APK 的逐字节还原。反汇编注释、
+// asm 片段均未照抄。
 //
-// TODO(rebuild): 反汇编里能确认"添加好友"是这个页面的一个入口（和"创建群聊"
-// "创建机器人"并列的按钮），但对应的好友申请页面不在本次任务范围内
-// （CONTRACT.md 第 7 节列出的 6 个 dashboard 页面里没有它，应该属于
-// `pages/contacts/` 目录，由其它子任务负责），这里先用 TODO + Toast 占位，
-// 不跳转到一个还不存在的页面。设置入口（齿轮图标跳 `SettingPage`）反汇编
-// 截取范围里没有直接看到，但 CONTRACT 要求 6 个页面互相可达，这里在 AppBar
-// 加了一个齿轮按钮作为合理的导航入口。
-
-import 'dart:async';
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../dashboard.dart 与旧版的差异，
+// +1044 行，是本次 6 个页面里改动最大的）：
+// - 头像/昵称展示不再由本页面自己调 `NetDio.getUserInfoApi()` +
+//   `Global.eventBus` 监听 "dashboardReloadHomeData" 来刷新：新反汇编的
+//   `_buildHeader()` 用两个 Riverpod `Consumer`，`ref.watch` 了
+//   `pages/my_home.dart` 新增的 `userProvider`（类型确凿是
+//   `AsyncValue<User>`，反汇编里 `<AsyncValue<User>>` 这个 TypeArguments
+//   常量直接可读），本文件对应改成 `ConsumerStatefulWidget`/`ConsumerState`。
+// - `initState()` 不再调用 `getUserInfoApi()`，改成只调用新增的
+//   `NetDio.getMedalList()`（`v1/user/medal`），`.then()` 回调里把
+//   `MedalListResponse.medals` 存进 state 字段并 `setState`，用于新增的
+//   `_buildMedalView()`——"我"页新增了一个"勋章墙"，把每个 `Medal.name`
+//   渲染成一个带边框圆角的小徽章。
+// - 新增"进入官网控制台"入口（反汇编里是独立的一张卡片），点击后用
+//   `url_launcher` 的 `canLaunchUrl`/`launchUrl` 打开一个
+//   `Uri.https(host, path, {"apptoken": Global.token})`。反汇编证实
+//   query 参数键是字面量 "apptoken"、值是 `Global.token`
+//   （`THR::field_table_values` 偏移 0x1040，对应 `common/global.dart` 里
+//   `Global.token` 的真实静态字段偏移，这个字段名是从反汇编堆转储
+//   `out/objs.txt` 里的注释 `// offset: 0x1040` 反查确认的，不是猜的）。
+//   但反汇编函数体里全程没有出现host/path 的字符串字面量加载指令
+//   （搜了 objs.txt 和反汇编全文都没有 console/控制台 相关域名），没能
+//   找到证据确认具体域名和路径——这里保留一个明确标注"未确认"的占位域名，
+//   不冒充已验证的真实地址。
+// - "添加好友"入口不再是占位 TODO：新反汇编里这个按钮 push 的是
+//   `AddFriendRequestPage`（反汇编原名），对应已经由其它子任务落地的
+//   `lib/pages/home/friend_add_page.dart` 的 `FriendAddPage`，这里改成真的
+//   跳转。
+//
+// TODO(rebuild): `userProvider` 在 `pages/my_home.dart` 里还没有落地（见该
+// 文件现状，目前还是旧版直接调 getUserInfoApi 的实现，不在本次任务
+// lib/pages/dashboard/ 的范围内）。这里按反汇编证实的名字/类型直接 import，
+// 等 my_home.dart 补上 provider 定义后应该就能编译通过。
 
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/common/widget.dart';
@@ -27,65 +50,39 @@ import 'package:myapp_mobile/pages/dashboard/create_group.dart';
 import 'package:myapp_mobile/pages/dashboard/edit_user_avatar.dart';
 import 'package:myapp_mobile/pages/dashboard/edit_user_info.dart';
 import 'package:myapp_mobile/pages/dashboard/setting.dart';
+import 'package:myapp_mobile/pages/home/friend_add_page.dart' show FriendAddPage;
+import 'package:myapp_mobile/pages/my_home.dart' show userProvider;
+import 'package:myapp_mobile/proto/common/common.pb.dart' show Medal;
+import 'package:myapp_mobile/proto/medal.pb.dart' show MedalListResponse;
 import 'package:myapp_mobile/proto/user.pb.dart';
 
 /// "我"页 / 个人中心首屏。
 ///
-/// 对应反汇编 `pages/dashboard/dashboard.dart` 的 `DashboardPage`
-/// （`StatefulWidget`）。
-class DashboardPage extends StatefulWidget {
+/// 对应反汇编 `pages/dashboard/dashboard.dart` 的 `DashboardPage`。
+/// 1.0.12+13 起改成 `ConsumerStatefulWidget`，因为头像/昵称区域要
+/// `ref.watch(userProvider)`。
+class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
 
   @override
-  State<DashboardPage> createState() => _DashboardPageState();
+  ConsumerState<DashboardPage> createState() => _DashboardPageState();
 }
 
-class _DashboardPageState extends State<DashboardPage> {
-  late final StreamSubscription<dynamic> _eventSubscription;
-
-  bool _loading = false;
+class _DashboardPageState extends ConsumerState<DashboardPage> {
+  /// 勋章列表，来自 `NetDio.getMedalList()`；拉取完成前为空列表。
+  List<Medal> _medals = <Medal>[];
 
   @override
   void initState() {
     super.initState();
-    _refreshUserInfo();
-    // 监听 create_bot / create_group / edit_user_* 页面提交成功后广播的
-    // "dashboardReloadHomeData" 事件，收到后重新拉取用户信息。
-    _eventSubscription = Global.eventBus.on<TransEvent>().listen((
-      TransEvent event,
-    ) {
-      if (event.type == 'dashboardReloadHomeData') {
-        _refreshUserInfo();
-      }
+    // 对应反汇编 initState()：只调用新增的 getMedalList()，不再直接调
+    // getUserInfoApi()（用户信息改由 userProvider 负责）。
+    NetDio.instance.getMedalList().then((MedalListResponse response) {
+      if (!mounted) return;
+      setState(() {
+        _medals = response.medals;
+      });
     });
-  }
-
-  @override
-  void dispose() {
-    _eventSubscription.cancel();
-    super.dispose();
-  }
-
-  /// 拉取最新的用户信息，刷新页面上的头像/昵称展示。
-  ///
-  /// 对应反汇编里本页面初始化/收到刷新事件时调用 `NetDio.getUserInfoApi`
-  /// 的痕迹。
-  Future<void> _refreshUserInfo() async {
-    setState(() => _loading = true);
-    try {
-      final UserInfoResponse response = await NetDio.instance.getUserInfoApi();
-      if (response.hasUser()) {
-        Global.userInfo = response.user;
-      }
-    } catch (e) {
-      // TODO(rebuild): 反汇编里没能确认初始化拉取用户信息失败时的具体 UI
-      // 反馈（弹窗/静默），这里选择静默失败，保留页面上已有的
-      // `Global.userInfo` 展示，避免给用户编造一个没验证过的错误提示样式。
-    } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
-    }
   }
 
   Future<void> _goCreateGroup() async {
@@ -113,8 +110,9 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   void _goAddFriend() {
-    // TODO(rebuild): 见文件头说明——"添加好友"页面不在本次任务范围内。
-    BotToast.showText(text: '添加好友功能尚未接入');
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const FriendAddPage()),
+    );
   }
 
   void _goSetting() {
@@ -123,41 +121,117 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// 左侧（头像 + 昵称 + ID）展示区。
+  /// 进入官网控制台。
   ///
-  /// 对应反汇编里的 `_buildLeftView`。
-  Widget _buildLeftView() {
-    final User user = Global.userInfo;
-    return Row(
-      children: <Widget>[
-        GestureDetector(
-          onTap: _goEditAvatar,
-          child: ChatWidgets.buildAvatarWithSizeWidget(user.avatarUrl, 56),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              GestureDetector(
-                onTap: _goEditNickname,
-                child: Text(
-                  user.nickname.isEmpty ? '修改昵称' : user.nickname,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
+  /// 对应反汇编里的 `Uri.https(host, path, {"apptoken": Global.token})` +
+  /// `canLaunchUrl`/`launchUrl`。
+  ///
+  /// TODO(rebuild): 反汇编全程没有出现 host/path 的字符串字面量加载指令，
+  /// `out/objs.txt` 堆转储里也搜不到 console/控制台相关域名，没能确认真实
+  /// 地址。下面的 `_consoleHost`/`_consolePath` 是未经验证的占位值（和
+  /// REST API 同根域名的猜测），不是反汇编证实的，必须在拿到真实域名后
+  /// 替换；"apptoken" 这个 query 参数键和取 `Global.token` 做值，这两点是
+  /// 反汇编直接证实的，是可信的。
+  Future<void> _goConsole() async {
+    const String consoleHost = 'www.jwzhd.com'; // TODO(rebuild): 未确认
+    const String consolePath = ''; // TODO(rebuild): 未确认
+    final Uri uri = Uri.https(consoleHost, consolePath, <String, dynamic>{
+      'apptoken': Global.token,
+    });
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else {
+      BotToast.showText(text: '无法打开控制台');
+    }
+  }
+
+  /// 头像 + 昵称 + ID 展示区。
+  ///
+  /// 对应反汇编里的 `_buildHeader()`：用两个 `Consumer` 分别
+  /// `ref.watch(userProvider)` 渲染头像（64x64）和 ID 文本。
+  Widget _buildHeader() {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: <Widget>[
+          Consumer(
+            builder: (BuildContext context, WidgetRef ref, Widget? child) {
+              final AsyncValue<User> user = ref.watch(userProvider);
+              final String avatarUrl = user.valueOrNull?.avatarUrl ?? '';
+              return GestureDetector(
+                onTap: _goEditAvatar,
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  child: ChatWidgets.buildAvatarWithSizeWidget(avatarUrl, 64),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'ID：${user.userId}',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
+              );
+            },
           ),
-        ),
-      ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Consumer(
+              builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                final AsyncValue<User> user = ref.watch(userProvider);
+                final User? value = user.valueOrNull;
+                final String nickname = value?.nickname ?? '';
+                final String userId = value?.userId ?? '';
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    GestureDetector(
+                      onTap: _goEditNickname,
+                      child: Text(
+                        nickname.isEmpty ? '修改昵称' : nickname,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'ID: $userId',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 勋章墙：把 `_medals` 里每个 [Medal] 渲染成一个带边框圆角的小徽章。
+  ///
+  /// 对应反汇编里的 `_buildMedalView()`。反汇编里每个徽章只显示一段文本
+  /// （$_getSZ 读到的字符串字段），这里用 [Medal.name]，和已落地的
+  /// `lib/proto/common/common.pb.dart` 里 `Medal` 的字段语义一致。
+  Widget _buildMedalView() {
+    if (_medals.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _medals
+          .map(
+            (Medal medal) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                border: Border.all(color: Colors.amber.shade200),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                medal.name,
+                style: TextStyle(fontSize: 12, color: Colors.amber.shade800),
+              ),
+            ),
+          )
+          .toList(growable: false),
     );
   }
 
@@ -182,26 +256,43 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  Widget _buildCard(List<Widget> children) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(children: children),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('我'),
         actions: <Widget>[
-          // 图标码点 0xe57f（objs.txt: Obj!IconData@896671）直接还原，不猜测
-          // 对应的具名 Icons.xxx 常量——之前用的 Icons.settings_outlined 是
-          // 猜的，codepoint 对不上真实证据。
           IconButton(
-            icon: const Icon(IconData(0xe57f, fontFamily: 'MaterialIcons')),
+            icon: const Icon(Icons.settings_outlined),
             onPressed: _goSetting,
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refreshUserInfo,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: <Widget>[
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: _buildHeader(),
+          ),
+          if (_medals.isNotEmpty)
             Container(
               padding: const EdgeInsets.all(16),
               margin: const EdgeInsets.only(bottom: 16),
@@ -209,39 +300,35 @@ class _DashboardPageState extends State<DashboardPage> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: _buildLeftView(),
+              child: _buildMedalView(),
             ),
-            if (_loading) const LinearProgressIndicator(minHeight: 2),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: <Widget>[
-                  _buildEntryItem(
-                    icon: Icons.person_add_alt_outlined,
-                    label: '添加好友',
-                    onTap: _goAddFriend,
-                  ),
-                  const Divider(height: 1),
-                  _buildEntryItem(
-                    icon: Icons.group_add_outlined,
-                    label: '创建群聊',
-                    onTap: _goCreateGroup,
-                  ),
-                  const Divider(height: 1),
-                  _buildEntryItem(
-                    icon: Icons.smart_toy_outlined,
-                    label: '创建机器人',
-                    onTap: _goCreateBot,
-                  ),
-                ],
-              ),
+          _buildCard(<Widget>[
+            _buildEntryItem(
+              icon: Icons.person_add_alt_outlined,
+              label: '添加好友',
+              onTap: _goAddFriend,
             ),
-          ],
-        ),
+            const Divider(height: 1),
+            _buildEntryItem(
+              icon: Icons.group_add_outlined,
+              label: '创建群聊',
+              onTap: _goCreateGroup,
+            ),
+            const Divider(height: 1),
+            _buildEntryItem(
+              icon: Icons.smart_toy_outlined,
+              label: '创建机器人',
+              onTap: _goCreateBot,
+            ),
+          ]),
+          _buildCard(<Widget>[
+            _buildEntryItem(
+              icon: Icons.open_in_new,
+              label: '进入官网控制台',
+              onTap: _goConsole,
+            ),
+          ]),
+        ],
       ),
     );
   }

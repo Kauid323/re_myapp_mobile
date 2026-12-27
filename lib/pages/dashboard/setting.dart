@@ -1,28 +1,50 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/setting.dart）重建的"设置"页面，不是对
-// 原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：类名
-// （SettingPage / _SettingPageState）、UI 大致结构（"消息通知" +
-// `CupertinoSwitch`、"退出登录"按钮）、调用链（退出登录按钮 ->
-// `Global.logout()`）。
+// 本文件是基于已落地真实文件（common/global.dart、net/apis.dart、
+// proto/user.pb.dart、utils/websocket.dart、pages/webview.dart、
+// pages/my_home.dart）和 Dart AOT 反汇编痕迹重建的"设置"页面，不是对原 APK
+// 的逐字节还原。反汇编注释、asm 片段均未照抄。
 //
-// TODO(rebuild): 反汇编文本里能确认的只有"消息通知"开关和"退出登录"按钮，
-// 没有看到版本检查这一项对应的具体 UI 片段（可能在反汇编截取范围之外），
-// 但 CONTRACT.md 明确要求本页面要接 `checkNewVersion`，所以这里按"设置页里
-// 常见的'检查更新'列表项"的通用做法加了一行，调用链和参数是基于
-// `net/apis.dart::checkNewVersion(platform, versionCode)` 的签名 + 当前
-// 应用包信息推断出来的，不是从反汇编逐字还原的。
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../setting.dart 与旧版的差异，
+// +1216 行，是本次改动第二大的文件）：
+// - 新增"版本号"展示行：`initState()` 里存一份 `Global.userInfo` 到本地
+//   字段，并调用 `_getVersion()`——反汇编证实它是 `PackageInfo.fromPlatform()`
+//   异步拿到版本号后 `setState` 回填的，是纯展示，不再像旧实现那样点一下
+//   就去调 `checkNewVersion` 弹"已是最新版本"。反汇编里完全没看到
+//   `checkNewVersion`/"已是最新版本" 这类痕迹——自动检查新版本现在是
+//   `pages/my_home.dart` 的 `_MyHomePageState.initState()` 负责的（见该
+//   文件 1.0.12+13 的改动，启动时用 `addPostFrameCallback` 自动检查一次），
+//   设置页不用再管这件事，旧版本里的 `_checkNewVersion`/`checkNewVersion`
+//   列表项已删除，不是遗漏。
+// - 新增"电话"/"邮箱"两个纯展示行：直接读 `_userInfo.phone`/`_userInfo.email`，
+//   为空时显示"未绑定"（反汇编里能直接读到这个字符串常量，电话/邮箱两处
+//   复用同一个 "未绑定" 字面量）。反汇编里这两行没有挂 `onTap`/`GestureDetector`/
+//   `InkWell`，纯展示，不能点进去绑定，这点不是遗漏。
+// - 新增"用户协议"/"隐私协议"两个入口，`Navigator.push` 到已经由其它子任务
+//   落地的 `lib/pages/webview.dart` 的 `WebViewCustom(url:, title:)`。网址取自
+//   `lib/pages/login.dart` 里已经反汇编证实的同款字面量
+//   （`https://yunhu.jwzhd.com/support/agreement` /
+//   `https://yunhu.jwzhd.com/support/privacy_policy`），不是本文件自己猜的。
+// - "退出登录"的收尾逻辑从"退到导航栈第一页"改成了反汇编证实的真实流程：
+//   `Global.logout()` -> `WebsocketUtils().disconnect()`（反汇编里对应
+//   `Websocket2::stopWebsocket()`，和已落地的 `utils/websocket.dart` 里
+//   `WebsocketUtils.disconnect()` 的注释——"对应反汇编
+//   Websocket2::stopWebsocket()：先停心跳，再关闭连接"——完全对得上，直接
+//   复用）-> `Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(
+//   builder: (_) => const MyHomePage()), (route) => false)`，清空整个导航栈
+//   回到根路由；`MyHomePage` 会因为 `Global.token` 已经被清空而展示登录/
+//   欢迎页，不需要本文件自己再判断去哪个页面。
+// - "消息通知" `CupertinoSwitch` 开关逻辑没变，仍然是
+//   `Global.saveNotification`。
 
-import 'dart:io';
-
-import 'package:bot_toast/bot_toast.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
-import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/my_home.dart' show MyHomePage;
+import 'package:myapp_mobile/pages/webview.dart' show WebViewCustom;
+import 'package:myapp_mobile/proto/user.pb.dart';
+import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 
 /// 设置页面。
 ///
@@ -39,8 +61,31 @@ class _SettingPageState extends State<SettingPage> {
   /// 消息通知开关当前值，初始值取自 [Global.notification]。
   late bool _notificationEnabled = Global.notification;
 
-  bool _checkingVersion = false;
+  /// 当前登录用户信息快照；对应反汇编里 `initState()` 把
+  /// `Global.userInfo` 存进的 `late User _userInfo` 字段。
+  late User _userInfo;
+
+  /// 应用版本号；拉取完成前为空字符串。
+  String _version = '';
+
   bool _loggingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _userInfo = Global.userInfo;
+    _getVersion();
+  }
+
+  /// 拉取应用版本号，对应反汇编里的 `_getVersion()`：
+  /// `PackageInfo.fromPlatform()` -> `setState` 回填 `_version`。
+  Future<void> _getVersion() async {
+    final PackageInfo info = await PackageInfo.fromPlatform();
+    if (!mounted) return;
+    setState(() {
+      _version = info.version;
+    });
+  }
 
   /// 切换"消息通知"开关。
   ///
@@ -51,47 +96,19 @@ class _SettingPageState extends State<SettingPage> {
     await Global.saveNotification(value);
   }
 
-  /// 检查新版本。
-  ///
-  /// 调用链：读取当前包信息（平台 + 版本号）-> `NetDio.checkNewVersion` ->
-  /// 按返回结果提示"已是最新版本"或提示去更新。
-  Future<void> _checkNewVersion() async {
-    setState(() => _checkingVersion = true);
-    final CancelFunc cancelLoading = BotToast.showLoading();
-    try {
-      final PackageInfo packageInfo = await PackageInfo.fromPlatform();
-      final String platform = Platform.isIOS ? 'ios' : 'android';
-      final Response response = await NetDio.instance.checkNewVersion(
-        platform: platform,
-        versionCode: packageInfo.buildNumber,
-      );
-      final dynamic data = response.data;
-      // TODO(rebuild): 反汇编中没能确认 check-version 接口返回体的具体字段
-      // 结构（是否有新版本/新版本号/下载地址），这里只做最基础的兼容处理：
-      // 能在返回体里找到形如 {"data": {"hasNewVersion": true, ...}} 的结构
-      // 就据此提示，找不到就统一提示"已是最新版本"，不编造具体的升级弹窗。
-      bool hasNewVersion = false;
-      if (data is Map) {
-        final dynamic body = data['data'];
-        if (body is Map && body['hasNewVersion'] == true) {
-          hasNewVersion = true;
-        }
-      }
-      BotToast.showText(text: hasNewVersion ? '发现新版本' : '当前已是最新版本');
-    } catch (e) {
-      BotToast.showText(text: '检查更新失败: $e');
-    } finally {
-      cancelLoading();
-      if (mounted) {
-        setState(() => _checkingVersion = false);
-      }
-    }
+  void _openAgreement({required String url, required String title}) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => WebViewCustom(url: url, title: title),
+      ),
+    );
   }
 
   /// 退出登录。
   ///
-  /// 对应反汇编里 `_logout()` -> `Global.logout()`：清空持久化数据 + 重置内存
-  /// 里的 token / userInfo。
+  /// 对应反汇编里的真实收尾流程：`Global.logout()` ->
+  /// `WebsocketUtils().disconnect()`（停心跳 + 关闭长连接）->
+  /// `pushAndRemoveUntil` 回到 `MyHomePage`，清空整个导航栈。
   Future<void> _logout() async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -117,18 +134,31 @@ class _SettingPageState extends State<SettingPage> {
     setState(() => _loggingOut = true);
     try {
       await Global.logout();
-      // TODO(rebuild): 登录页 `pages/login.dart` 还不在本次任务范围内
-      // （由其它子任务负责），这里先退回到导航栈的第一个页面；等登录页落地
-      // 后，应改成 `Navigator.pushAndRemoveUntil` 跳到登录页，并清空整个
-      // 导航栈，而不是退回第一页。
+      WebsocketUtils().disconnect();
       if (mounted) {
-        Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
+        Navigator.of(context).pushAndRemoveUntil<void>(
+          MaterialPageRoute<void>(builder: (_) => const MyHomePage()),
+          (Route<dynamic> route) => false,
+        );
       }
     } finally {
       if (mounted) {
         setState(() => _loggingOut = false);
       }
     }
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Container(
+      color: Colors.white,
+      child: ListTile(
+        title: Text(label),
+        trailing: Text(
+          value.isEmpty ? '未绑定' : value,
+          style: const TextStyle(color: Colors.grey),
+        ),
+      ),
+    );
   }
 
   @override
@@ -150,18 +180,33 @@ class _SettingPageState extends State<SettingPage> {
             ),
           ),
           const Divider(height: 1),
+          _buildInfoRow('版本号', _version),
+          const SizedBox(height: 16),
+          _buildInfoRow('电话', _userInfo.phone),
+          const Divider(height: 1),
+          _buildInfoRow('邮箱', _userInfo.email),
+          const SizedBox(height: 16),
           Container(
             color: Colors.white,
             child: ListTile(
-              title: const Text('检查新版本'),
-              trailing: _checkingVersion
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: _checkingVersion ? null : _checkNewVersion,
+              title: const Text('用户协议'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openAgreement(
+                url: 'https://yunhu.jwzhd.com/support/agreement',
+                title: '用户协议',
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          Container(
+            color: Colors.white,
+            child: ListTile(
+              title: const Text('隐私协议'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openAgreement(
+                url: 'https://yunhu.jwzhd.com/support/privacy_policy',
+                title: '隐私协议',
+              ),
             ),
           ),
           const SizedBox(height: 24),

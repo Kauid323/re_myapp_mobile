@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/models/message.dart';
+import 'package:myapp_mobile/pages/home/InputMessageView.dart' show ReplyToMessageEvent;
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
 
@@ -33,6 +35,24 @@ import 'message_unit.dart';
 /// 反向渲染（最新消息在底部）、滚动到顶部时调用
 /// `MessageListNotifier.loadMore()` 分页加载历史消息。这是和反汇编结构
 /// 不完全一致的地方，已在这里注明原因。
+///
+/// **2026-12-27 云湖 1.0.12+13 新版本核对结论（新反汇编
+/// `out/asm/.../message_list.dart`，比旧版本 +581 行，已逐行比对方法
+/// 列表：`initState`/`build`/`renderItem`/`renderItemRecalled`/
+/// `renderItemRegular`/`isFriend`/`dispose` 这些具名方法本身字节数基本没变，
+/// 真正膨胀的是其中一个匿名闭包，从 0x210 字节涨到 0x854 字节）**：
+/// - 这个变大的闭包是 `renderItemRegular` 里长按消息弹出菜单的"选中某一项
+///   之后做什么"的分发逻辑（按选中文本依次比较 `"复制全部"`/`"引用"`
+///   （新增）/`"撤回"`），新增的正是"引用"这一支，逻辑和证据细节见
+///   `popup_menu.dart` 顶部 2026-12-27 条目的完整说明。
+/// - **这个文件本身不需要改代码**：原始实现把"菜单文案 -> 具体动作"的
+///   switch 直接写在这个文件的匿名闭包里，而本工程的架构选择是把这部分
+///   收敛进 `PopupMenu`（`popup_menu.dart`），`MessageListPage` 只负责
+///   把 `onReply`/`onForward` 这类上层回调传下去，不自己判断菜单文案。
+///   新增的"引用"功能因此完整体现在 `popup_menu.dart`（触发 `setParentId`）
+///   和 `message_unit.dart`（渲染 `content.parent` 预览）两个文件里，不需要
+///   在这个文件追加任何逻辑；这里只补一条说明，避免后续维护者以为这个文件
+///   被遗漏。
 class MessageListPage extends ConsumerStatefulWidget {
   const MessageListPage({
     Key? key,
@@ -107,8 +127,17 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
   }
 
   void _handleReply(MessageItem item) {
-    // TODO(rebuild): 引用/回复消息的具体交互（例如把 item 挂到输入框上方
-    // 的引用条）在反汇编里没有对应证据，这里只预留回调位置。
+    // 跨子任务对齐（2026-12-27）：真正的"记录被引用消息"逻辑已经由
+    // `PopupMenu._quote()` 直接调用
+    // `ref.read(messageListProvider.notifier).setParentId(...)` 完成（见
+    // `popup_menu.dart`），这个回调只在那之后触发。
+    //
+    // 补上这里本来缺失的一环：`InputMessageView.dart` 新增的引用预览条是
+    // 靠监听 `Global.eventBus.on<ReplyToMessageEvent>()` 来决定"要不要显示
+    // 预览条"的（见该文件 `ReplyToMessageEvent` 的说明），如果这里什么都不
+    // 做，`setParentId()` 虽然把数据存对了，但预览条永远不会跳出来——
+    // 点"引用"会显得像没反应。这里把事件 fire 出去，接上这最后一环。
+    Global.eventBus.fire(ReplyToMessageEvent(chatId: widget.chatId, message: item));
   }
 
   void _handleForward(MessageItem item) {

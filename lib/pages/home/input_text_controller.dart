@@ -41,6 +41,20 @@
 //   按合理推断加上了对 \u200b@xxx\u200b 块的高亮分段渲染（不是从反汇编直接证实的，
 //   是本文件在 0.4 节允许范围内做的最小可用扩展），用注释标出。
 //
+// === 1.0.12+13 新增（相对 1.0.x 旧版反汇编 +88 行）===
+// - 新方法 `replaceNewLine()`：对应新反汇编 `input_text_controller.dart`（862 行，旧版
+//   774 行）里新增的同名方法（地址 0x638020）。证据链完整：
+//   1. 若当前 text 不包含 "\r"，直接返回（no-op）；
+//   2. 否则 `text.replaceAll("\r", "\n")`，`text =` 赋值回去，并用替换前缓存的某个
+//      偏移量调用 `setCursorPosition()`（寄存器层面是把替换前 selection 相关字段的某个
+//      int 字段原样传回，语义上等价于“尽量保持光标原来的位置不变”，这里用替换前的
+//      `selection.baseOffset` 实现同样效果，不保证逐寄存器对应）。
+//   3. 调用方（见 `InputMessageView.dart` 新增的 `buildTextField()` 文本框 `onChanged`
+//      闭包，地址 0x7e39d0）：**只在 `Platform.isIOS` 为 true 时**才调用
+//      `InputTextController.replaceNewLine()`；Android 分支什么都不做。推断这是因为
+//      iOS 输入法/外接键盘换行有时会产出 "\r" 而不是 "\n"，这里统一成 "\n"，和
+//      Android 行为保持一致。
+//
 // fengtwemoji 表情包未加入依赖（CONTRACT.md 0.1 节），本文件不直接依赖它；真正展示
 // 表情面板的占位 Widget 由 InputMessageView 负责。
 
@@ -194,6 +208,20 @@ class InputTextController extends TextEditingController {
   void setCursorPosition(int offset) {
     final int clamped = offset.clamp(0, text.length);
     selection = TextSelection.collapsed(offset: clamped);
+  }
+
+  /// 把当前文本里的 "\r" 统一替换成 "\n"。
+  ///
+  /// 对应 1.0.12+13 新增的反汇编方法 `replaceNewLine()`（见文件头部说明）。调用方
+  /// （`InputMessageView` 文本框的 `onChanged`）只在 iOS 上调用这个方法；Android 不受
+  /// 影响。文本不含 "\r" 时直接返回，不做任何操作（含一次 contains 判断，和反汇编一致）。
+  void replaceNewLine() {
+    if (!text.contains('\r')) {
+      return;
+    }
+    final int previousOffset = selection.baseOffset;
+    text = text.replaceAll('\r', '\n');
+    setCursorPosition(previousOffset);
   }
 
   /// 把当前文本和提及记录都清空，通常在成功发送一条消息之后调用。

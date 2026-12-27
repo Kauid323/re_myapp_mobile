@@ -22,6 +22,7 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart' as legacy_provider;
 
@@ -35,7 +36,29 @@ import 'package:myapp_mobile/pages/contacts/mail_list.dart' show MailListPage;
 import 'package:myapp_mobile/pages/recommend/recommend.dart' show RecommendPage;
 import 'package:myapp_mobile/pages/dashboard/dashboard.dart' show DashboardPage;
 import 'package:myapp_mobile/provider/home_notifier.dart' show HomeNotifier;
+import 'package:myapp_mobile/proto/user.pb.dart' show User;
 import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
+
+/// 跨子任务对接（2026-12-27）：`pages/dashboard/` 那批文件（`dashboard.dart`/
+/// `edit_user_avatar.dart`/`edit_user_info.dart`）在新版反汇编里确认新增了
+/// 一个 `AsyncValue<User>` 类型的 Riverpod provider（反汇编里能看到
+/// `<AsyncValue<User>>` 这个具体的 TypeArguments），用来替代它们原来各自
+/// 手动调用 `getUserInfoApi()` 再用 `setState` 刷新的写法；它们按约定的名字
+/// `userProvider` 直接 import 自本文件。
+///
+/// 本文件原有的 `_loadUserInfoAndConnect()`（对应反汇编
+/// `getUserInfoApi().then((resp) { Global.userInfo = resp.user;
+/// Websocket2().initWebsocket(); })`）改为去读这个 provider 的
+/// `.future`，而不是另起一次独立的网络请求——避免同一个接口在应用启动时
+/// 被调用两次（一次是本文件的"进主界面就拉用户信息"，一次是
+/// `DashboardPage` 的 `ref.watch(userProvider)`）。`Global.userInfo` 的赋值
+/// 挪进了 provider 本体，保持"只要 userProvider 被读取过一次，
+/// Global.userInfo 就跟着更新"这个旧行为不变。
+final userProvider = FutureProvider<User>((ref) async {
+  final UserInfoResponse response = await NetDio.instance.getUserInfoApi();
+  Global.userInfo = response.user;
+  return response.user;
+});
 
 /// App 启动后的根路由页：决定进 [LoginPage] 还是主界面 [HomePage]。
 ///
@@ -45,14 +68,14 @@ import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 /// （`extends __MyHomePageState&State&WidgetsBindingObserver`，也就是混入了
 /// `WidgetsBindingObserver`）。这大概率就是 `main.dart` 里 `MaterialApp.home`
 /// 指向的入口页。
-class MyHomePage extends StatefulWidget {
+class MyHomePage extends ConsumerStatefulWidget {
   const MyHomePage({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  ConsumerState<MyHomePage> createState() => _MyHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
+class _MyHomePageState extends ConsumerState<MyHomePage> with WidgetsBindingObserver {
   bool _checkingVersion = false;
 
   @override
@@ -75,6 +98,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
   /// 对应反汇编里的 `_MyHomePageState::checkNewVersion`：调
   /// `NetDio().checkNewVersion()`，有新版本时弹出 [CheckVersionPage]。
+  ///
+  /// 【结构修正】`CheckVersionPage.build()` 直接返回的是一个 `Dialog`（新旧两版
+  /// 反汇编里都能看到最终分配的是 `Dialog` 对象，而不是整页 `Scaffold`），所以
+  /// 这里改用 `showDialog` 弹出，而不是 `Navigator.push` 成一个新路由——之前
+  /// 用 `Navigator.push` 没有反汇编依据，是按任务描述里"检查更新弹窗"的字面
+  /// 意思猜的实现方式，这次借着同步 check_version.dart 的改动一并修正。
   Future<void> _checkNewVersion() async {
     if (_checkingVersion) return;
     _checkingVersion = true;
@@ -87,15 +116,15 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             : info.version,
       );
       if (result == null || !mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => CheckVersionPage(
-            desc: result.desc,
-            latestVersion: result.latestVersion,
-            downloadUrl: result.downloadUrl,
-            forceUpdate: result.forceUpdate,
-          ),
-          fullscreenDialog: true,
+      await showDialog<void>(
+        context: context,
+        // CheckVersionPage 本身不拦截返回手势（反汇编里没有看到
+        // WillPopScope/PopScope 之类的逻辑），是否允许点击遮罩关闭交给这里
+        // 的 barrierDismissible 控制。
+        barrierDismissible: !result.forceDismissGuard,
+        builder: (_) => CheckVersionPage(
+          desc: result.desc,
+          latestVersion: result.latestVersion,
         ),
       );
     } catch (e) {
@@ -148,10 +177,16 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   /// 反汇编证据完整实现了（见 `utils/websocket.dart`），但从来没有任何地方
   /// 真正调用过它——也就是说 WebSocket 长连接实际上从未建立，消息推送/
   /// 已读同步等依赖 WS 的功能全部不会生效。现在补上这个调用点。
+  ///
+  /// **2026-12-27 更新**：原来这里直接 `NetDio.instance.getUserInfoApi()`
+  /// 自己发一次请求；现在 `pages/dashboard/` 那批文件新增了 `userProvider`
+  /// （见文件顶部），同样会在首次被读取时发出这个请求。为避免应用启动时
+  /// 同一个接口被独立调用两次，这里改成读 `userProvider.future`——
+  /// provider 内部已经把 `Global.userInfo = response.user` 做掉了，拿到
+  /// 结果后只需要再接上 WebSocket 连接。
   void _loadUserInfoAndConnect() {
-    NetDio.instance.getUserInfoApi().then((response) {
+    ref.read(userProvider.future).then((_) {
       debugPrint('getUserInfoApi');
-      Global.userInfo = response.user;
       WebsocketUtils().connect();
     });
   }

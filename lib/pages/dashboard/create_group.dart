@@ -1,15 +1,15 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/create_group.dart）重建的"创建群聊"页面，
-// 不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：
-// 类名（CreateGroupPage / _CreateGroupPageState）、UI 大致结构（和创建机器人
-// 页面几乎一致：头像选择区 + 名称/简介输入框 + 提交按钮）、BotToast 提示文案
-// （"请选择头像"/"请填写群名称"/"请填写群简介"/"创建成功"/"创建失败"）、
-// 调用链（选图 -> Qiniu 上传头像 -> NetDio.createGroupApi -> 成功后 fire
-// "dashboardReloadHomeData" 事件 -> Navigator.pop）。
+// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹重建的
+// "创建群聊"页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄。
 //
 // 注意：`CreateGroupRequest`（见 lib/proto/group.pb.dart）没有 `private`
 // 字段，所以本页面不像创建机器人页面那样有"私有/公开"开关，这是和
 // create_bot.dart 的有意差异，不是遗漏。
+//
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../create_group.dart 与旧版的差异，
+// -184 行）：头像 URL 拼接改为调用已落地的 `Qiniu.genUrlByQiniuKey(key)`；
+// 创建成功后广播的事件名从 `dashboardReloadHomeData` 改成了
+// `reload_conversation_list`，并多了一步不等待的 `Global.getFriends()`——
+// 和 create_bot.dart 的改动完全对称。
 
 import 'dart:io';
 
@@ -76,8 +76,9 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   ///
   /// 对应反汇编里的提交流程：校验头像/群名称/群简介 -> showLoading ->
   /// 上传头像到七牛 -> `NetDio.createGroupApi` -> 失败时 showText("创建失败")，
-  /// 成功时 showText("创建成功") -> `Global.eventBus.fire` 广播
-  /// "dashboardReloadHomeData" -> `Navigator.pop`。
+  /// 成功时 showText("创建成功") -> `Navigator.pop` -> `Global.eventBus.fire`
+  /// 广播 "reload_conversation_list"（1.0.12+13 新名字）-> 不等待的
+  /// `Global.getFriends()`。
   Future<void> _submit() async {
     if (_avatarFile == null) {
       BotToast.showText(text: '请选择头像');
@@ -102,10 +103,6 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
         BotToast.showText(text: '创建失败');
         return;
       }
-      // TODO(rebuild): 同 create_bot.dart 里的说明——已落地的 `Qiniu` 类
-      // 只有 `upload()`，没有反汇编引用到的 `genUrlByQiniuKey()`；这里用
-      // `Utils.getAvatarWithDefalut` 同款域名 `https://chat-img.jwznb.com/`
-      // 拼出头像 URL，和 create_bot.dart 保持一致的临时方案。
       final String avatarUrl = Qiniu.genUrlByQiniuKey(avatarKey);
 
       final CreateGroupResponse response =
@@ -123,11 +120,13 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
         return;
       }
       BotToast.showText(text: '创建成功');
-      // 对应反汇编里创建成功后触发首页/个人中心刷新的事件广播。
-      Global.eventBus.fire(const TransEvent('dashboardReloadHomeData', ''));
       if (mounted) {
         Navigator.of(context).pop(response.groupId);
       }
+      // 对应反汇编里创建成功后触发会话列表刷新的事件广播，
+      // 以及紧接着一次不等待的 Global.getFriends() 通讯录刷新。
+      Global.eventBus.fire(const TransEvent('reload_conversation_list', ''));
+      Global.getFriends();
     } catch (e) {
       BotToast.showText(text: '创建失败: $e');
     } finally {

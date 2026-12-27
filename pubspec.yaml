@@ -85,6 +85,26 @@ dependencies:
   qiniu_sdk_base: 0.4.0
   qiniu_flutter_sdk: 0.4.0
 
+  # 1.0.12+13 新增：lib/utils/qiniu.dart 的 upload() 反汇编证据显示新增了
+  # `package:crypto/src/hash.dart` Hash::convert + `package:crypto/src/digest.dart`
+  # Digest::toString 的调用链（计算文件内容 MD5，再和扩展名拼成七牛 key）。旧版本
+  # （1.0.4+5 对应的反汇编）upload() 里完全没有这段逻辑，是这次新增的依赖。
+  # TODO(rebuild): 具体锁定到哪个小版本号没有强证据，crypto 包 API 多个版本都稳定，
+  # 选了和本工程推定构建窗口（2022 年中）同时期的 3.0.1。
+  crypto: ^3.0.1
+
+  # 1.0.12+13 新增：component/photo_preview.dart 的新反汇编证据显示长按图片预览会
+  # 调用 `package:image_gallery_saver/image_gallery_saver.dart` 的
+  # `ImageGallerySaver::saveFile`，把图片保存到系统相册。这个依赖在旧版本
+  # （1.0.4+5 对应的反汇编）里完全没有出现过，是这次新增的。
+  # TODO(rebuild): 具体锁定到哪个小版本号，反汇编文本里没有能区分版本的强证据
+  # （没看到类似 dio 的 DioError/DioException 那种跨大版本的字段/异常类型差异）。
+  # 这里按本工程推定的 2022 年中构建窗口，选了当时能装进 Flutter 3.0.x 环境、且
+  # API 形态（`saveFile` 返回 Map，通过 'isSuccess' 键判断成功/失败）和反汇编吻合的
+  # 1.7.1（2021-04 发布，是这之前最新的稳定版），如果后续能找到更精确的版本证据
+  # 需要替换。
+  image_gallery_saver: ^1.7.1
+
   # 1.0.12+13 新增：pages/webview.dart 反汇编证据显示用的是 WebView(initialUrl: ...)
   # + WebView.platform = SurfaceAndroidWebView() 这种旧式 legacy API（不是 4.x 的
   # WebViewController.loadRequest + WebViewWidget 统一 API），对应 webview_flutter

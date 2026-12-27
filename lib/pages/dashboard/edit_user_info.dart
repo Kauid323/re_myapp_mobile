@@ -1,17 +1,16 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/edit_user_info.dart）重建的"修改昵称"
-// 页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：
-// 类名（EditUserInfoPage / _EditUserInfoPageState，均为 Riverpod 的
-// ConsumerStatefulWidget/ConsumerState）、UI 大致结构（一个
-// `TextEditingController` 输入框 + 提交按钮）、BotToast 提示文案
-// （"修改成功"）、调用链（showLoading -> `NetDio.editUserNicknameApi` ->
-// closeAllLoading -> showText）。
+// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹重建的
+// "修改昵称"页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄。
 //
 // TODO(rebuild): 反汇编里这个页面类名叫 "修改昵称"，但文件名是
 // edit_user_info.dart；CONTRACT.md 第 7 节把它列为通用的"编辑用户信息"页面。
 // 目前只确认了昵称这一个输入框和 `editUserNicknameApi` 这一个接口调用，没有
 // 看到反汇编里有其它字段（比如签名/性别）对应的输入控件或接口，所以这里只做
 // 昵称编辑；如果以后发现原页面还编辑了别的字段，需要补充。
+//
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../edit_user_info.dart 与旧版的
+// 差异，-142 行）：修改成功后不再广播 `dashboardReloadHomeData` 事件，
+// 改成和 edit_user_avatar.dart 一样调用 `ref.refresh(userProvider)`——详见
+// edit_user_avatar.dart 文件头的说明，两处是同一次改动。
 
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/my_home.dart' show userProvider;
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
 
@@ -77,7 +77,9 @@ class _EditUserInfoPageState extends ConsumerState<EditUserInfoPage> {
 
       Global.userInfo = Global.userInfo.clone()..nickname = nickname;
       BotToast.showText(text: '修改成功');
-      Global.eventBus.fire(const TransEvent('dashboardReloadHomeData', ''));
+      // 1.0.12+13：改成刷新 Riverpod 的 userProvider，而不是广播 eventBus
+      // 事件；详见 edit_user_avatar.dart 文件头的说明。
+      ref.refresh(userProvider);
       if (mounted) {
         Navigator.of(context).pop(nickname);
       }

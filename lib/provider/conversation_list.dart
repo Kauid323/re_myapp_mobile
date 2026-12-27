@@ -10,6 +10,27 @@
 // 这件事本身没有提供可用证据。本文件按 CONTRACT.md 第 6 节明确要求的架构
 // （`StateNotifier<List<...>>` + `StateNotifierProvider`）实现，而不是反汇编里看到的
 // `ChangeNotifier` 继承链，这是刻意的架构选择，不是推断错误，详见任务汇报里的说明。
+//
+// 2026-12-27 补充（chat-core 核对 conversation_detail.dart 的 message_receive 处理时
+// 发现 `ConversationListNotifier.sortConversationList(...)` 这个方法名在本文件里缺失，
+// 回去反查确认）：
+// `sortConversationList` 并不是云湖 1.0.12+13 新增的方法——旧版本反汇编
+// （fby/asm/.../conversation_list.dart 第 1680 行起）和新版本（out/asm/...，同样在
+// 第 1680 行起）字节码完全一致，纯粹是之前重建时漏实现了这一个方法，不是版本差异。
+// 方法体证据确凿且是纯本地操作、**不发网络请求**：参数是一个 Map（原始反汇编里从
+// WebSocket 推送解出来的 `{userId: chatId, sort: 排序值字符串}`），逻辑是
+// 1) 用 `userId`（这里语义是 chatId）去 `this.field_23`（对应我们的 `state`/
+// `conversations` 存储）里查找已有会话项；2) 找到的话把 `sort` 字段
+// `int.parse()` 后直接赋值覆盖；3) 不管有没有找到，都把 `field_23` 的全部 value
+// 重新收集成列表、`.sort()` 一遍、存回 `field_27`（对外暴露的列表)，再
+// `notifyListeners()`。本文件按这个证据加了 [sortConversationList]，签名改成更
+// Dart 习惯的 `(String chatId, int sort)` 而不是原始的 Map 参数。
+// 其它原始方法名（`reloadConversationList`/`getConversationSortList`/
+// `showRedPointWithUserId`/`dismissRedPointAndAtWithUserId`/
+// `getConversationListLength`/`updateConversationMap`）暂时还没有在本文件里对应
+// 实现，目前的 `refresh()`/`searchConversationSortList()`/`dismissUnread()` 是按
+// 功能对应而不是按原始方法名 1:1 对应的；如果其它模块的反汇编里也直接按名字调用了
+// 这几个方法，请告诉我，我再补。
 
 import 'dart:async';
 
@@ -199,6 +220,23 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
       // TODO(rebuild): 接口失败时是否要把未读数回滚，反汇编未能确认，这里先不回滚，
       // 避免用户已经点进去看过之后又重新显示未读角标。
     }
+  }
+
+  /// 对应反汇编 `ConversationListNotifier::sortConversationList`：纯本地操作，
+  /// **不发网络请求**。给定 chatId 和新的 sort 值，找到对应会话项、更新它的
+  /// `sort` 字段，然后对整个列表重新排序并发布新的 state。
+  ///
+  /// 证据见文件开头补充说明：反汇编里即使没找到对应 chatId，也会照常把已有列表
+  /// 重新 `.sort()` 一遍再 `notifyListeners()`，这里保留了同样的行为（找不到就
+  /// 跳过赋值，但仍然重新排序一次已有列表）。
+  void sortConversationList(String chatId, int sort) {
+    final List<ConversationItem> current = List<ConversationItem>.from(state);
+    final int index = current.indexWhere((item) => item.chatId == chatId);
+    if (index >= 0) {
+      current[index] = current[index].copyWith(sort: Int64(sort));
+    }
+    current.sort((a, b) => b.sort.compareTo(a.sort));
+    state = current;
   }
 
   @override

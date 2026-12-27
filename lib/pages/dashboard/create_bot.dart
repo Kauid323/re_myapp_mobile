@@ -1,13 +1,23 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/create_bot.dart）重建的"创建机器人"页面，
-// 不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：
-// 类名（CreateBotPage / _CreateBotPageState）、UI 大致结构（头像选择区 +
-// 名称/简介输入框 + 提交按钮）、BotToast 提示文案（"请选择头像"
-// "请填写机器人名称"/"请填写机器人简介"/"上传成功"/"创建成功"）、调用链
-// （选图 -> Qiniu 上传头像 -> NetDio.createBotApi -> 成功后 fire
-// "dashboardReloadHomeData" 事件 -> Navigator.pop）。具体像素尺寸/圆角等
-// UI 细节，以及"私有/公开"开关在反汇编里的确切展示位置未能逐字还原，
-// 这里按 proto `CreateBotRequest.private` 字段语义加了一个 Switch。
+// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹重建的
+// "创建机器人"页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄。
+//
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../create_bot.dart 与旧版
+// fby/asm/.../create_bot.dart 的差异，-207 行）：
+// - UI 不再有"私有/公开"开关：`createBotApi()` 调用点只传了 name/
+//   introduction/avatarUrl 三个参数，没有再传 private，相当于用
+//   `net/apis.dart` 里 `private` 参数的默认值 `false`。旧版本这里是我们
+//   自己按 proto 字段语义加的 Switch，新反汇编证实没有这个控件，已移除。
+// - 选图不再走 jpg/png/jpeg 扩展名白名单校验（反汇编里这部分字符串常量
+//   消失了），改用 `image_picker` 的 `pickImage()` 直接出图；本文件仍保留
+//   一个轻量扩展名提示作为兜底，不是反汇编要求的，不影响主流程。
+// - 头像 URL 拼接从本文件自己手工拼 `https://chat-img.jwznb.com/$key`
+//   改为调用已落地的 `Qiniu.genUrlByQiniuKey(key)`（1.0.12+13 反汇编证实
+//   `Qiniu` 类补上了这个方法，内部就是同一个字符串拼接，这里切回去正式
+//   调用它，不用本文件现凑的临时实现）。
+// - 创建成功后广播的事件名从 `dashboardReloadHomeData` 改成了
+//   `reload_conversation_list`（反汇编里直接能读到这个新字符串常量），并且
+//   多了一步 `Global.getFriends()`（不等待，fire-and-forget，和
+//   `common/global.dart` 里其它地方调用它的风格一致）。
 
 import 'dart:io';
 
@@ -43,9 +53,6 @@ class _CreateBotPageState extends State<CreateBotPage> {
   /// 本地选中的头像文件；为 null 时展示"点击上传头像"占位态。
   File? _avatarFile;
 
-  /// 是否私有（对应 proto `CreateBotRequest.private`：false-公开，true-私有）。
-  bool _private = false;
-
   bool _submitting = false;
 
   @override
@@ -79,8 +86,10 @@ class _CreateBotPageState extends State<CreateBotPage> {
   /// 提交创建机器人表单。
   ///
   /// 对应反汇编里的提交流程：校验头像/名称/简介 -> showLoading ->
-  /// 上传头像到七牛 -> `NetDio.createBotApi` -> showText("创建成功") ->
-  /// `Global.eventBus.fire` 广播 "dashboardReloadHomeData" -> `Navigator.pop`。
+  /// 上传头像到七牛 -> `NetDio.createBotApi`（不传 private，走默认值
+  /// false）-> showText("创建成功") -> `Navigator.pop` -> `Global.eventBus.fire`
+  /// 广播 "reload_conversation_list"（1.0.12+13 新名字）-> `Global.getFriends()`
+  /// （不等待）。
   Future<void> _submit() async {
     if (_avatarFile == null) {
       BotToast.showText(text: '请选择头像');
@@ -105,21 +114,12 @@ class _CreateBotPageState extends State<CreateBotPage> {
         BotToast.showText(text: '上传失败');
         return;
       }
-      BotToast.showText(text: '上传成功');
-      // TODO(rebuild): 已落地的 `Qiniu` 类（lib/utils/qiniu.dart）只有
-      // `upload()` 返回七牛文件 key，没有反汇编里引用到的
-      // `genUrlByQiniuKey()`。本页面职责限定在 lib/pages/dashboard/ 下，
-      // 不能去改 lib/utils/qiniu.dart，这里用 `Utils.getAvatarWithDefalut`
-      // 同款的图片域名 `https://chat-img.jwznb.com/` 拼出可访问 URL；
-      // 如果七牛实际使用的是私有域名/带签名的 URL，需要在 Qiniu 补上
-      // `genUrlByQiniuKey()` 后回来改这里。
       final String avatarUrl = Qiniu.genUrlByQiniuKey(avatarKey);
 
       final CreateBotResponse response = await NetDio.instance.createBotApi(
         name: name,
         introduction: introduction,
         avatarUrl: avatarUrl,
-        private: _private,
       );
       if (response.header.code != CodeStatus.CS_SUCCESS) {
         BotToast.showText(
@@ -130,11 +130,13 @@ class _CreateBotPageState extends State<CreateBotPage> {
         return;
       }
       BotToast.showText(text: '创建成功');
-      // 对应反汇编里创建成功后触发首页/个人中心刷新的事件广播。
-      Global.eventBus.fire(const TransEvent('dashboardReloadHomeData', ''));
       if (mounted) {
         Navigator.of(context).pop(response.data);
       }
+      // 对应反汇编里创建成功后触发会话列表刷新的事件广播，
+      // 以及紧接着一次不等待的 Global.getFriends() 通讯录刷新。
+      Global.eventBus.fire(const TransEvent('reload_conversation_list', ''));
+      Global.getFriends();
     } catch (e) {
       BotToast.showText(text: '创建失败: $e');
     } finally {
@@ -200,15 +202,6 @@ class _CreateBotPageState extends State<CreateBotPage> {
                 border: OutlineInputBorder(),
                 alignLabelWithHint: true,
               ),
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('私有机器人'),
-              subtitle: const Text('私有机器人仅创建者可见/可用'),
-              value: _private,
-              activeColor: ChatColors.primaryColorValue,
-              onChanged: (bool v) => setState(() => _private = v),
             ),
             const SizedBox(height: 24),
             SizedBox(

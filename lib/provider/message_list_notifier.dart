@@ -26,6 +26,40 @@
 // 5. `sendNewTextMessage`/`sendNewFormMessage` 内部都调用了
 //    `NetDio().sendMessage()`，`getMessageByChatId`/`getMessagePreviousPage`
 //    都调用了 `NetDio().getMsgList()`，方法名和 CONTRACT.md 第 5 节一致。
+//
+// 2026-12-27 补充（云湖 1.0.12+13 新反汇编 out/asm/.../message_list_notifier.dart，
+// 比旧版本 +218 行，新增了"引用回复"相关逻辑，细节见下）：
+// 6. 新增了两个方法 `setParentId(a, b)` / `clearParentId()`，对应给 `this` 新增了两个
+//    默认值为 `''` 的 String 字段（反汇编里是 field_27 / field_2b，构造函数里新增了
+//    两行把它们初始化成 `""`；`MessageListNotifier` 的 class size 从 0x28 涨到
+//    0x30，正好是 2 个压缩指针字段的大小，和这个发现吻合）。`setParentId` 把两个
+//    参数分别存进这两个字段，`clearParentId` 把两个字段都重置回 `""`。
+// 7. 第一个字段（field_27）的语义**有确凿证据**：`sendNewTextMessage` 内部
+//    `NetDio().sendMessage()` 成功回调（`.then()`）里，先 `print('parentId')`
+//    再 `print(this.field_27)` 做调试输出，紧接着就调用了 `clearParentId()`——
+//    这就是"引用/回复某条消息"功能：回复别的消息前先用 `setParentId` 记下被回复
+//    消息的 id，发送时把它塞进 `Content.parent`，发送请求一结束（不管响应体里的
+//    业务码是否成功，只要没抛异常）就清空这个"正在回复"的状态，对应 UI 上常见的
+//    "发送后收起引用卡片"交互。本文件按这个证据把第一个字段实现成 [replyToParentId]。
+// 8. 第二个字段（field_2b）**语义已确认**（2026-12-27，message-list 子任务核对
+//    `lib/pages/home/message_list/popup_menu.dart` 长按菜单"引用"动作的真实调用点
+//    反查确认）：是按被引用消息 `item.contentType` 生成的"引用预览文本"——
+//    TEXT → "昵称:正文"，IMAGE → "图片消息"，MARKDOWN → "MARKDOWN消息"，
+//    FILE → "文件消息"，FORM → "表单消息"，其它 → ""。该 switch 现在实现在
+//    `popup_menu.dart` 的 `_buildQuotePreviewText()` 里，页面层调用
+//    `setParentId(parentId, previewText)` 时把算好的预览文本传进来。
+//    之前怀疑它是"被引用消息发送者 id / @ 成员列表"的猜测已被排除：它不是
+//    `List<User1>`/`Content.at` 相关的东西，单纯是一段给 UI 展示用的纯文本，
+//    和 `Content.parent`（见第 7 点）一样只在本地状态里记录，不会被发送到服务端
+//    （`sendText()` 目前只把 `_replyToParentId` 塞进 `Content.parent`，预览文本
+//    不需要塞进请求体）。
+// 9. `sendNewFormMessage`/`sendNewImageMessage` 的反汇编字节数也涨了（分别 +12 和
+//    +12 字节），但进一步读取发现它们涨的部分是在构造本地乐观 `MessageItem`（App
+//    内部的消息模型，不是我们 `models/message.dart` 里的同名类）时多存了 2 个字段，
+//    和 `this.field_27`/`field_2b` 并不是同一个对象上的同名字段——没有证据证明这两
+//    个方法也读取了 `MessageListNotifier` 自己的引用回复状态。不排除原始实现里所有
+//    发送方法都支持引用回复，但本次只在 `sendNewTextMessage` 里找到直接证据，所以
+//    下面只给 [sendText] 接上引用回复逻辑，没有凭空推广到其它消息类型。
 
 import 'dart:async';
 
@@ -67,6 +101,43 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
 
   String? get currentChatId => _currentChatId;
   ChatType get currentChatType => _currentChatType;
+
+  /// 正在"引用/回复"的目标消息 id（对应反汇编新增字段 field_27）。
+  ///
+  /// 证据见文件开头第 7 点：反汇编里有 `print('parentId'); print(this.field_27)`
+  /// 的调试输出可以确认这个字段就叫 parentId。
+  String _replyToParentId = '';
+
+  /// 被引用消息的"引用预览文本"（对应反汇编新增字段 field_2b）。
+  ///
+  /// 语义已确认（见文件开头第 8 点）：按被引用消息的 `contentType` 生成的一段
+  /// 展示用文本（如 "昵称:正文" / "图片消息" / "表单消息" 等），由页面层
+  /// （`pages/home/message_list/popup_menu.dart` 的 `_buildQuotePreviewText()`）
+  /// 算好后通过 [setParentId] 的第二个参数传入，仅用于本地"引用卡片"展示，
+  /// 不会被发送到服务端。
+  String _replyToPreviewText = '';
+
+  String get replyToParentId => _replyToParentId;
+  String get replyToPreviewText => _replyToPreviewText;
+  bool get isReplying => _replyToParentId.isNotEmpty;
+
+  /// 对应反汇编新增方法 `setParentId(a, b)`：记录当前正在回复的消息 id 和对应的
+  /// 引用预览文本（语义见 [_replyToPreviewText] 的说明），页面层在用户点击某条
+  /// 消息的"回复/引用"操作时调用，`previewText` 由调用方（`popup_menu.dart` 的
+  /// `_buildQuotePreviewText()`）按被引用消息的 `contentType` 算好后传入。
+  void setParentId(String parentId, [String previewText = '']) {
+    _replyToParentId = parentId;
+    _replyToPreviewText = previewText;
+  }
+
+  /// 对应反汇编新增方法 `clearParentId()`：清空"正在回复"状态，`sendText()` 发送
+  /// 成功后会自动调用（见文件开头第 7 点的证据：反汇编里这是在 `sendMessage()`
+  /// 的成功回调里无条件调用的，不管响应体业务码是否 ok），页面层如果有"取消引用"
+  /// 按钮，也可以直接调用它。
+  void clearParentId() {
+    _replyToParentId = '';
+    _replyToPreviewText = '';
+  }
 
   /// 切换到某个会话：如果缓存里已经有消息，先同步展示缓存内容，再异步刷新；
   /// 否则直接走首次拉取历史。
@@ -170,6 +241,11 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
     if (chatId == null || text.isEmpty) return;
     final ChatType chatType = _currentChatType;
     final Content content = Content()..text = text;
+    // 对应反汇编证据（文件开头第 7 点）：发送时如果正在回复某条消息，把它的 id
+    // 塞进 Content.parent。
+    if (_replyToParentId.isNotEmpty) {
+      content.parent = _replyToParentId;
+    }
     final MessageItem optimistic = MessageItem.optimistic(
       senderId: Global.userInfo.userId,
       senderNickname: Global.userInfo.nickname,
@@ -194,6 +270,9 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
         MessageSendStatus.success,
         sequence: resp.sequence,
       );
+      // 对应反汇编证据：sendMessage() 的 `.then()` 成功回调里无条件
+      // `clearParentId()`，只要请求本身没抛异常就清空，不管响应体业务码。
+      clearParentId();
     } catch (_) {
       _updateLocalStatus(chatId, optimistic, MessageSendStatus.failed);
     }

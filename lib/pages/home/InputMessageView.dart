@@ -75,7 +75,78 @@
 //
 // fengtwemoji 表情资源包缺失（CONTRACT.md 0.1 节）：表情面板用占位的 unicode emoji
 // 文本按钮代替，整段用 `// TODO(rebuild): fengtwemoji 包缺失` 标注。
+//
+// === 1.0.12+13 新增（相对上一版反汇编 +1713 行，本次改动的主要内容）===
+//
+// 新反汇编目录：out/asm/myapp_mobile/pages/home/InputMessageView.dart（11701 行，
+// 已完整读完、逐方法比对）。新增的具名方法有两个：`buildParentMsgView()` 和
+// `counterView()`；`_InputMessageViewState` 的实例大小从 0x3c 涨到 0x44（新增 2 个
+// String 字段，构造函数里都初始化成 `""`）。追完调用链后，结论是：这个版本新增/激活
+// 了"引用回复"（quote reply）功能，证据如下：
+//
+// 1. `buildParentMsgView()`（新方法，在 `build()` 里最早被调用，地址 0x7eacb0）：
+//    从 `context.read<MessageListNotifier>()` 读取一个字符串字段，若长度 > 0x16(22)
+//    就截断成约 22 字符 + "..."，然后 `print()` 调试输出——但**不管走哪个分支，
+//    最终都 `return Container(height: 0.0)`**，也就是说这个方法在当前版本里算出了
+//    预览文本却从不把它渲染出来，视觉上完全不可见。看起来是这个功能早期的一次未完成
+//    实现（或者是被后面 `counterView()` 取代但没删掉的遗留代码），本文件按证据如实
+//    保留一个同样"算了但不显示"的占位方法，不放大解读成"这是真正生效的预览条"。
+// 2. `counterView()`（新方法，在 `buildTextField()` 内被调用，地址 0x7e4294，名字
+//    具有误导性——反编译出来的内容和"字数计数器"完全无关，是**真正生效的引用消息
+//    预览条**）：
+//    - 用 `ConsumerStatefulElement.watch` 监听 `pages/my_home.dart` 的一个 riverpod
+//      `StateProvider<bool>`（`isShowParentMsgProvider`）；为 false 时整个方法只返回
+//      一个普通 `Container()`（不占视觉重点，但不是零高度），为 true 时才构建真正的
+//      预览条 UI。
+//    - 预览条内容：从 `context.read<MessageListNotifier>()` 读一个字符串字段，
+//      `replaceAll("\n", " ")` 把换行压成空格（避免多行消息把预览条撑高），用一个
+//      左侧窄 `Container`（width: 20，纯装饰色条，类似"引用线"）+ `Text`（单行，
+//      `TextOverflow.ellipsis`）+ 一个 `IconButton`（关闭按钮）组成一个 `Row`。
+//    - 关闭按钮的 `onPressed`（地址 0x7e47d4 -> 0x7e4838，完整读过）在 `setState()`
+//      里依次做了：
+//      a) `context.read<MessageListNotifier>().clearParentId()`（**新方法**，
+//         和同批次 `provider-rebuild` 子任务对接确认：`message_list_notifier.dart`
+//         确实新增了 `setParentId(a, b)` / `clearParentId()`，已经接进
+//         `sendText()`，证据链完全吻合）；
+//      b) 把 `isShowInstructionProvider`、`isShowExtendViewProvider`、
+//         `isShowEmojiGridViewProvider`、`isShowParentMsgProvider` 四个
+//         riverpod bool `StateProvider` 全部设成 `false`——即"取消引用"的同时顺带
+//         收起指令菜单/更多面板/表情面板。后三个 provider 属于 `my_home.dart`（不在
+//         本文件允许修改的范围内，也不是这次任务新增的），本文件无法 1:1 复用它们，
+//         改成清空本文件自己的 `_showEmojiPanel`/`_showMorePanel` 本地状态达到等价
+//         效果（这两个本来就不是 riverpod provider，见上面第 2 条旧注释）。
+// 3. `_sendMessage` 的 async 体（地址 0x7e3570）比旧版多了一段：发送成功后，
+//    （地址 0x7e37bc 附近）无条件把 `isShowParentMsgProvider.state` 设回 `false`——
+//    和 `message_list_notifier.dart` 里"发送成功后 `clearParentId()`"是同一个事件
+//    点，两边配合把"引用中"状态收起。
+// 4. 跨子任务交叉证据（来自 `net-rebuild`/`provider-rebuild` 两个子任务的提醒，均已
+//    核实）：`MsgSendRequest`（proto 字段 8，`parent_id`）确实多了一次 setter 调用，
+//    但真正落地的位置是 `message_list_notifier.dart::sendText()` 内部的
+//    `content.parent = _replyToParentId`（`Content.parent`，不是
+//    `MsgSendRequest.parentId`——两个字段都叫"引用/父消息 id"，容易搞混，这里以
+//    `provider-rebuild` 实际读到的反汇编为准：是 `Content.parent`）。因为 `sendText`
+//    已经处理了这一步，本文件不需要再自己设置一次。
+//
+// 本文件据此新增：
+// - `ReplyToMessageEvent`（见下文顶层类）：消息列表页面（`chat_record.dart`/
+//   `message_list/*`，均不在本次允许修改的 3 个文件范围内）长按某条消息选择"回复"
+//   时，预期通过 `Global.eventBus.fire(ReplyToMessageEvent(...))` 通知本 Widget，
+//   而不是本文件直接去改那些文件。这是本文件在"依赖的其它文件还没实现触发入口"情况下
+//   按任务要求做的合理占位：事件类先定义好、本文件先把订阅/展示/清除这一半逻辑接完，
+//   触发方（另一个子任务）接进来即可，不会卡住本任务。
+// - `_replyTarget`（本地状态，`MessageItem?`）：承载被引用消息的完整内容（发送人、
+//   文本），用于渲染预览条；同时调用 `MessageListNotifier.setParentId`/
+//   `clearParentId()` 保持和 `sendText()` 读取的"正在引用的消息 id"同步。
+//   TODO(rebuild): `setParentId(a, b)` 的第二个参数语义，`provider-rebuild` 自己
+//   也没有确凿证据（可能和被@成员列表有关，但类型对不上）；本文件传入被引用消息的
+//   发送者昵称作为最保守、最贴合"引用预览条通常需要展示的信息"的猜测，不代表已确认
+//   的原始语义。
+// - `_buildReplyPreviewBar()`（对应反汇编 `counterView()`，改了名字避免误导，
+//   原始反汇编方法名在注释里保留以便核对）：真正渲染的引用预览条。
+// - `buildParentMsgView()` 对应的"算了但不显示"占位没有必要单独重建成一个方法
+//   （没有任何可观察的行为），直接在本文件头部注释说明即可，不新增死代码。
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -84,6 +155,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:myapp_mobile/common/global.dart';
+import 'package:myapp_mobile/models/message.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/home/input_text_controller.dart';
 import 'package:myapp_mobile/proto/common/common.pb.dart';
@@ -92,6 +165,24 @@ import 'package:myapp_mobile/proto/message.pb.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
 import 'package:myapp_mobile/utils/qiniu.dart';
 import 'package:myapp_mobile/utils/utils.dart';
+
+/// 通知 [InputMessageView] "用户想引用/回复这条消息" 的事件。
+///
+/// 对应 1.0.12+13 新增的"引用回复"功能（见文件头部第 4 节说明）。消息列表侧
+/// （长按消息弹出菜单选择"回复"）目前不在本次允许修改的文件范围内，本文件先把
+/// 事件类型和订阅/展示/清除逻辑定义好，作为合理占位：真正的触发点由负责消息列表
+/// 的子任务通过 `Global.eventBus.fire(ReplyToMessageEvent(chatId: ..., message: ...))`
+/// 接入，不需要再改动本文件。
+class ReplyToMessageEvent {
+  const ReplyToMessageEvent({required this.chatId, required this.message});
+
+  /// 目标会话 ID；本 Widget 只在 `chatId == widget.chatId` 时响应，避免别的会话
+  /// 的"回复"操作影响到当前输入框。
+  final String chatId;
+
+  /// 被引用的消息。
+  final MessageItem message;
+}
 
 /// 聊天底部输入栏：文字输入 + 表情/更多面板切换 + 发送。
 ///
@@ -142,19 +233,74 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   /// 是否正在发送（上传媒体/等待接口返回），用于禁用发送按钮避免重复点击。
   bool _sending = false;
 
+  /// 正在引用/回复的消息（1.0.12+13 新增，见文件头部第 4 节说明）。
+  ///
+  /// 非空时在输入框上方展示引用预览条（[_buildReplyPreviewBar]），并通过
+  /// `MessageListNotifier.setParentId` 让 `sendText()` 发送时带上引用的消息 id；
+  /// 发送成功或用户点关闭按钮都会清空。
+  MessageItem? _replyTarget;
+
+  StreamSubscription<ReplyToMessageEvent>? _replySub;
+
   @override
   void initState() {
     super.initState();
     // 输入框文字变化时刷新发送按钮的可点击状态。
     _textController.addListener(_onTextChanged);
+    // 订阅"引用/回复某条消息"事件（见 ReplyToMessageEvent 的说明：触发方是消息列表
+    // 页面，不在本次允许修改的文件范围内，这里先把接收端接完）。
+    _replySub = Global.eventBus.on<ReplyToMessageEvent>().listen((event) {
+      if (event.chatId != widget.chatId || !mounted) {
+        return;
+      }
+      _startReply(event.message);
+    });
   }
 
   void _onTextChanged() {
     setState(() {});
   }
 
+  /// 开始引用/回复 [message]：记录本地预览状态，并同步给
+  /// `MessageListNotifier.setParentId`，让 `sendText()` 发送时能带上引用的消息 id。
+  ///
+  /// 对应反汇编里"点击某条消息的引用/回复操作"这一触发路径（不在本文件范围内，见
+  /// [ReplyToMessageEvent] 的说明）；本方法是触发之后、本文件自己负责的那一半。
+  void _startReply(MessageItem message) {
+    setState(() {
+      _replyTarget = message;
+    });
+    // TODO(rebuild): setParentId 第二个参数语义不确定，见文件头部第 4 节说明，这里
+    // 传入被引用消息的发送者昵称，是最保守的猜测，不代表已确认的原始语义。
+    ref.read(messageListProvider.notifier).setParentId(
+          message.msgId,
+          message.senderNickname,
+        );
+  }
+
+  /// 取消引用/回复：清空本地预览状态，并同步清空
+  /// `MessageListNotifier` 里"正在引用"的状态。
+  ///
+  /// 对应反汇编里引用预览条关闭按钮的 `onPressed`（见文件头部第 2 节第 2 条的
+  /// 完整调用链说明）。
+  void _cancelReply() {
+    if (_replyTarget == null) {
+      return;
+    }
+    setState(() {
+      _replyTarget = null;
+      // 反汇编里关闭按钮同时收起了指令菜单/更多面板/表情面板（四个 riverpod
+      // provider 一起置 false），本文件把其中"更多面板"/"表情面板"对应的本地状态
+      // 也一并收起，效果等价；机器人指令菜单未在本文件还原，不存在对应状态可收。
+      _showEmojiPanel = false;
+      _showMorePanel = false;
+    });
+    ref.read(messageListProvider.notifier).clearParentId();
+  }
+
   @override
   void dispose() {
+    _replySub?.cancel();
     _textController.removeListener(_onTextChanged);
     _textController.dispose();
     myFocusNode.dispose();
@@ -165,15 +311,60 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   Widget build(BuildContext context) {
     // 对应反汇编 `build()`：依次放 buildTextField() 的那一行输入栏，以及按需展开的
     // 表情面板 / 更多面板（原文叫 buildImageGridView，这里拆成更直白的命名）。
+    // 1.0.12+13 新增：引用预览条（对应反汇编 `counterView()`，见文件头部第 4 节），
+    // 放在输入栏上方，`_replyTarget` 非空时才显示。
     return SafeArea(
       top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           const Divider(height: 1),
+          if (_replyTarget != null) _buildReplyPreviewBar(context),
           _buildInputBar(context),
           if (_showEmojiPanel) _buildEmojiPanel(context),
           if (_showMorePanel) _buildMorePanel(context),
+        ],
+      ),
+    );
+  }
+
+  /// 引用消息预览条：左侧装饰色条 + 单行摘要（换行压成空格、超长省略） + 关闭按钮。
+  ///
+  /// 对应反汇编 `counterView()`（命名具有误导性，和字数计数无关；见文件头部第 4 节
+  /// 完整调用链说明）。
+  Widget _buildReplyPreviewBar(BuildContext context) {
+    final MessageItem target = _replyTarget!;
+    final String preview = target.content.text.replaceAll('\n', ' ');
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 3,
+            height: 20,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '回复 ${target.senderNickname}：$preview',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          IconButton(
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.close),
+            onPressed: _cancelReply,
+          ),
         ],
       ),
     );
@@ -228,6 +419,15 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
                       _showEmojiPanel = false;
                       _showMorePanel = false;
                     });
+                  }
+                },
+                // 1.0.12+13 新增：iOS 上把输入法/外接键盘产出的 "\r" 统一替换成
+                // "\n"（见 input_text_controller.dart 的 replaceNewLine()
+                // 说明）；反汇编证据显示 Android 分支什么都不做，这里按
+                // `Platform.isIOS` 原样保留这个平台判断。
+                onChanged: (String value) {
+                  if (Platform.isIOS) {
+                    _textController.replaceNewLine();
                   }
                 },
               ),
@@ -342,13 +542,16 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   ///
   /// 跨子任务对齐（2026-12-27）：真实落地的 `MessageListNotifier` 已经自带
   /// `sendText(String text)`（内部完成乐观插入 + 调 `NetDio().sendMessage()` +
-  /// 回填发送状态，见 `provider/message_list_notifier.dart`），不需要也不应该
-  /// 本文件再自己拼一遍 `MsgSendRequest`/自己维护乐观消息——否则两边都发一次，
-  /// 服务端会收到重复消息。
+  /// 回填发送状态 + 发送成功后 `clearParentId()`，见
+  /// `provider/message_list_notifier.dart`），不需要也不应该本文件再自己拼一遍
+  /// `MsgSendRequest`/自己维护乐观消息——否则两边都发一次，服务端会收到重复消息。
   ///
   /// 但 `sendText` 内部构造的 `Content` 只有纯文本，不带 `at`（@提及）字段；
   /// 本文件的 [InputTextController] 支持 @提及，所以分两种情况：
-  /// - 没有 @提及：直接走 `sendText`，复用它的乐观更新/状态回填。
+  /// - 没有 @提及：直接走 `sendText`，复用它的乐观更新/状态回填/引用回复逻辑
+  ///   （发送前已经通过 [_startReply] 调用过 `setParentId`，`sendText` 内部会
+  ///   读取并在发送成功后自动清空，本文件只需要把本地预览条状态 [_replyTarget]
+  ///   也一并清掉）。
   /// - 有 @提及：`sendText` 无法表达这种富内容，退化为 [_sendRichContent]
   ///   （本文件自己调 `NetDio().sendMessage`，成功/失败后刷新一次历史），
   ///   // TODO(rebuild): 如果后续 `MessageListNotifier` 补充一个支持传入
@@ -366,16 +569,32 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
         await ref.read(messageListProvider.notifier).sendText(text);
       } finally {
         if (mounted) {
-          setState(() => _sending = false);
+          setState(() {
+            _sending = false;
+            // `sendText` 内部已经 `clearParentId()`，这里把本地预览条状态同步
+            // 清空（见文件头部第 4 节：两边配合收起"引用中"状态）。
+            _replyTarget = null;
+          });
         } else {
           _sending = false;
+          _replyTarget = null;
         }
       }
     } else {
       final Content content = Content()
         ..text = text
         ..at.addAll(mentionedUserIds);
+      // 1.0.12+13 新增：这条分支本质上还是发文本消息，只是因为带 @提及走不了
+      // `sendText`，这里按同样的证据（`Content.parent` 承载引用的消息 id）补上，
+      // 避免"带 @提及的引用回复"丢失引用关系。
+      final MessageItem? replyTarget = _replyTarget;
+      if (replyTarget != null) {
+        content.parent = replyTarget.msgId;
+      }
       await _sendRichContent(content, ContentType.CONTENT_TYPE_TEXT);
+      if (replyTarget != null) {
+        _cancelReply();
+      }
     }
     _textController.clearAll();
   }

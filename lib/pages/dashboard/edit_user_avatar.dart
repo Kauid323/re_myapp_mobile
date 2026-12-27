@@ -1,21 +1,25 @@
-// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹
-// （asm/myapp_mobile/pages/dashboard/edit_user_avatar.dart）重建的"修改头像"
-// 页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄，仅提取了：
-// 类名（EditUserAvatarPage / _EditUserAvatarPageState，均为 Riverpod 的
-// ConsumerStatefulWidget/ConsumerState）、UI 大致结构（头像预览区 + "点击上传
-// 头像" + "关 闭"按钮）、BotToast 提示文案（"请选择头像"/"上传失败"/
-// "修改成功"）、调用链（选图 -> `NetDio.getQiniuTokenApi` 拿 token ->
-// `Storage().putFile` 上传 -> `Qiniu::genUrlByQiniuKey` 拼 URL ->
-// `NetDio.editUserAvatarApi` -> 成功后关闭页面）。
+// 本文件是基于 proto 协议定义（full.proto）和 Dart AOT 反汇编痕迹重建的
+// "修改头像"页面，不是对原 APK 的逐字节还原。反汇编注释、asm 片段均未照抄。
 //
-// TODO(rebuild): 反汇编里这一步直接调用了 `Qiniu::genUrlByQiniuKey()`，但
-// 已经落地的 `lib/utils/qiniu.dart`（由别的子任务完成，CONTRACT 规定不能在
-// 本页面所在目录以外改动）只暴露了 `Qiniu.upload()`（内部自己拿 token、自己
-// `putFile`，直接返回七牛文件 key），没有单独的 `genUrlByQiniuKey()`。这里
-// 复用 `Qiniu.upload()` 完成"拿 token + 上传"这一步，再用
-// `Utils.getAvatarWithDefalut` 同款的图片域名 `https://chat-img.jwznb.com/`
-// 自己拼出可访问 URL，语义上等价于反汇编里的 genUrlByQiniuKey，但不是同一个
-// 方法名；如果以后 Qiniu 补上了 genUrlByQiniuKey，应切回去调用它。
+// 1.0.12+13 更新（对比新反汇编 out/asm/.../edit_user_avatar.dart 与旧版的
+// 差异，+128 行）：
+// - 头像 URL 拼接改为调用已落地的 `Qiniu.genUrlByQiniuKey(key)`（反汇编证实
+//   这就是 `"https://chat-img.jwznb.com/" + key` 的简单拼接，和本文件之前的
+//   临时实现等价，现在切回正式方法）。
+// - 修改成功后不再走 `Global.eventBus.fire(TransEvent('dashboardReloadHomeData'))`
+//   这条老路：新反汇编里完全没有 eventBus/TransEvent 的痕迹，取而代之的是
+//   `ref.refresh(userProvider)`——"我"页头像现在是通过
+//   `pages/my_home.dart` 新增的 Riverpod `userProvider`
+//   （`AsyncValue<User>`）以 `Consumer`/`ref.watch` 方式展示的，修改头像后
+//   只需要 `ref.refresh()` 这个 provider，让它重新请求一次用户信息，
+//   `DashboardPage` 的头像会自动跟着刷新，不再需要事件总线广播。
+//
+// TODO(rebuild): `userProvider` 在 `pages/my_home.dart` 里还没有落地
+// （那个文件目前还是旧版"直接调 getUserInfoApi + 不用 Riverpod"的实现，
+// 不在本次任务 lib/pages/dashboard/ 的范围内）。这里按反汇编证实的名字/
+// 类型（`late final userProvider`，`AsyncValue<User>`）直接 import，
+// 等 my_home.dart 那边补上 provider 定义后应该就能编译通过；在那之前本文件
+// 单独编译会报"找不到符号 userProvider"。
 
 import 'dart:io';
 
@@ -28,6 +32,7 @@ import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/my_home.dart' show userProvider;
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
 import 'package:myapp_mobile/utils/qiniu.dart';
@@ -105,10 +110,12 @@ class _EditUserAvatarPageState extends ConsumerState<EditUserAvatarPage> {
         return;
       }
 
-      // 同步更新内存中的当前用户信息，回到个人中心时头像能立刻刷新。
+      // 同步更新内存中的当前用户信息，避免有地方还在直接读 Global.userInfo。
       Global.userInfo = Global.userInfo.clone()..avatarUrl = avatarUrl;
       BotToast.showText(text: '修改成功');
-      Global.eventBus.fire(const TransEvent('dashboardReloadHomeData', ''));
+      // 1.0.12+13：改成刷新 Riverpod 的 userProvider，而不是广播 eventBus
+      // 事件；"我"页头像靠 ref.watch(userProvider) 展示，refresh 一次即可。
+      ref.refresh(userProvider);
       if (mounted) {
         Navigator.of(context).pop(avatarUrl);
       }

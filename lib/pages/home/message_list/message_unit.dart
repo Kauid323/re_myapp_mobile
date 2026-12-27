@@ -51,6 +51,38 @@ import 'triangle_painter.dart';
 ///   `TrianglePainter`/`PopupMenu`/`PhotoPreviewPage` 的约定签名接入，
 ///   具体触发时机（长按弹菜单、点击图片查看大图）是本任务描述明确要求的
 ///   交互，不是反汇编逐字节还原。
+///
+/// **2026-12-27 云湖 1.0.12+13 新版本更新（新反汇编
+/// `out/asm/.../message_unit.dart`，比旧版本 +392 行）**：
+/// - 新增了一个方法 `_buildParentMessage(/* No info */)`：构造一个
+///   `Container`（固定的 `EdgeInsets` margin/padding + `BoxDecoration`），
+///   内部包一层 `TextSelectionTheme` + 可选中文本（复用已有的
+///   `_buildTextMessageSelectableText`），本质上是"引用/被回复消息的预览
+///   小方块"。
+/// - 这个新方法只在 `_buildTextMessage` 内部被调用（左对齐、右对齐两个分支
+///   各调一次，逻辑完全对称）：先判断某个字符串参数是否为非空字符串
+///   （对应 `Content.parent` 是否有值），非空时才调用
+///   `_buildParentMessage()` 并把结果追加进消息气泡的 `Column`（在主文本
+///   之后）。没有看到它在 `_buildImageMessage`/`_buildFileMessage`/
+///   `_buildMarkdownMessage`/`_buildFormMessage` 里被调用的证据——换句话说
+///   反汇编证实的范围只有"文本消息才会显示引用预览"。
+/// - 这和长按菜单新增的"引用"动作（证据见 `popup_menu.dart` 的同日期注释）
+///   是一套完整功能：用户长按任意类型的消息选"引用"，记录
+///   `Content.parent = 被引用消息 msgId`；发送下一条**文本**消息时这个
+///   `parent` 字段被带上；对方看到这条文本消息时，因为 `content.parent`
+///   非空，就在气泡里多显示这个引用预览小方块。
+/// - 下面 [_buildQuotePreview] 是这个新方法的语义等价重建：用
+///   `item.content.parent`（已经是服务端返回的、现成的预览文本，格式和
+///   `PopupMenu._buildQuotePreviewText` 发送时算出来的一致）直接展示，不
+///   需要再反查原始被引用消息。**和反汇编不完全一致的地方**：反汇编证据
+///   只覆盖了 TEXT 类型会显示引用预览，但考虑到"引用"这个长按菜单动作在
+///   被评审的证据里对任意消息类型都能触发（弹出菜单的代码本身不区分当前
+///   消息类型），只是"发送场景"严格来说目前只有 `sendText` 接了
+///   `Content.parent`（见 `message_list_notifier.dart` 的汇报），这里选择
+///   在所有 `ContentType` 分支外层统一展示引用预览（只要
+///   `content.parent` 非空就显示），而不是只在 TEXT 分支里加，这样即使
+///   未来别的发送方法也接上引用逻辑也不用再改这个文件；这是比反汇编证据
+///   更宽的推断范围，已在这里明确标注。
 class MessageUnit extends StatelessWidget {
   const MessageUnit({
     Key? key,
@@ -124,7 +156,15 @@ class MessageUnit extends StatelessWidget {
               color: bubbleColor,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: _buildContent(context, textColor),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (item.content.parent.isNotEmpty)
+                  _buildQuotePreview(textColor),
+                _buildContent(context, textColor),
+              ],
+            ),
           ),
           Positioned(
             top: 12,
@@ -199,6 +239,32 @@ class MessageUnit extends StatelessWidget {
       case MessageSendStatus.success:
         return const SizedBox(width: 16, height: 16);
     }
+  }
+
+  /// 引用/被回复消息的预览小方块。
+  ///
+  /// 对应反汇编新增方法 `_buildParentMessage`，见类注释 2026-12-27 条目；
+  /// `item.content.parent` 直接就是发送方（`PopupMenu._buildQuotePreviewText`）
+  /// 算好塞进去的预览文本（"昵称:正文" 或 "图片消息"/"文件消息" 等占位），
+  /// 这里不需要也没办法反查原始被引用消息本身。
+  Widget _buildQuotePreview(Color textColor) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(4),
+        border: Border(
+          left: BorderSide(color: textColor.withOpacity(0.5), width: 2),
+        ),
+      ),
+      child: Text(
+        item.content.parent,
+        style: TextStyle(color: textColor.withOpacity(0.85), fontSize: 12),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
   }
 
   /// 按 [ContentType] 分支渲染不同类型的消息内容。
