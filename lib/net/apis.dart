@@ -135,6 +135,28 @@ class NetDio {
     throw NetException(message: 'protobuf 响应体类型异常: ${data.runtimeType}');
   }
 
+  /// 构造请求体里的 `RequestHeader`（`req_id`/`user_id`）。
+  ///
+  /// 之前所有带 `header` 字段（`RequestHeader`）的 protobuf 请求（会话列表、
+  /// 通讯录等）都从没填过这个字段——不是业务上不需要，是重建时漏掉了。服务端对
+  /// 会话列表/通讯录接口校验了这个字段，缺失时直接返回业务错误码 +
+  /// "请求参数错误"，而不是把它当成可选字段忽略。`user_id` 在 proto 里是
+  /// int64，但 [Global.userInfo.userId] 是字符串，这里做一次解析，解析失败
+  /// （比如还没登录完成、字段是空串）时退化为不带 user_id 的空 header，不让
+  /// 这里的异常影响到请求本身。
+  RequestHeader _reqHeader() {
+    final header = RequestHeader();
+    final String idStr = Global.userInfo.userId;
+    if (idStr.isNotEmpty) {
+      try {
+        header.userId = Int64.parseInt(idStr);
+      } catch (_) {
+        // 解析失败就不设置 user_id，不影响其余字段/请求本身。
+      }
+    }
+    return header;
+  }
+
   // ---------------------------------------------------------------------
   // 用户 / 登录注册
   // ---------------------------------------------------------------------
@@ -338,7 +360,9 @@ class NetDio {
 
   /// 通讯录列表，对应 proto `AddressBookRequest`/`AddressBookResponse`。
   Future<AddressBookResponse> addressBookListApi({String hash = ''}) {
-    final request = AddressBookRequest()..hash = hash;
+    final request = AddressBookRequest()
+      ..header = _reqHeader()
+      ..hash = hash;
     return _run<AddressBookResponse>(
       () => dioProto.post(
         'v1/friend/address-book-list',
@@ -417,6 +441,7 @@ class NetDio {
     int size = 20,
   }) {
     final request = ConversationListRequest()
+      ..header = _reqHeader()
       ..hash = hash
       ..pagination = (RequestPagination()
         ..page = page
