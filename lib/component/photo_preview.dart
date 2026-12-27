@@ -112,7 +112,7 @@ class _PhotoPreviewState extends State<PhotoPreviewPage> {
         children: <Widget>[
           InkWell(
             onTap: () => Navigator.of(context).maybePop(),
-            highlightShape: BoxShape.circle,
+            // InkWell 不暴露 highlightShape（内部固定为 BoxShape.rectangle），去掉。
             highlightColor: Colors.transparent,
             splashColor: Colors.transparent,
             hoverColor: Colors.transparent,
@@ -135,7 +135,12 @@ class _PhotoPreviewState extends State<PhotoPreviewPage> {
                 builder: (BuildContext context, int index) {
                   final String url = widget.imageUrls[index];
                   return PhotoViewGalleryPageOptions(
-                    imageProvider: NetworkImage(url),
+                    imageProvider: NetworkImage(
+                      url,
+                      headers: const <String, String>{
+                        'Referer': 'http://myapp.jwznb.com',
+                      },
+                    ),
                     heroAttributes: widget.heroTagBuilder == null
                         ? null
                         : PhotoViewHeroAttributes(

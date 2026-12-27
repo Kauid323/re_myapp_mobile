@@ -175,12 +175,8 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
           final ConversationItem item = conversations[index];
           return Cell(
             leading: ChatWidgets.buildAvatarWithSizeWidget(item.avatarUrl, 48),
-            title: Text(
-              item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
+            title: item.name,
+            titleStyle: const TextStyle(fontWeight: FontWeight.w500),
             subtitle: _buildSubtitle(item),
             trailing: _buildTrailing(item),
             onTap: () => _openConversation(item),

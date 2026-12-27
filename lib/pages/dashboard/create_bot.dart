@@ -216,7 +216,8 @@ class _CreateBotPageState extends State<CreateBotPage> {
               height: 44,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: ChatColors.primaryColorValue,
+                  // Flutter 3.0.x 还没有 backgroundColor 具名参数，用 primary。
+                  primary: ChatColors.primaryColorValue,
                 ),
                 onPressed: _submitting ? null : _submit,
                 child: _submitting

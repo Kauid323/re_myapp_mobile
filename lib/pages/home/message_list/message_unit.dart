@@ -88,7 +88,12 @@ class MessageUnit extends StatelessWidget {
       backgroundColor: Colors.grey.shade200,
       backgroundImage: item.senderAvatarUrl.isEmpty
           ? null
-          : CachedNetworkImageProvider(item.senderAvatarUrl),
+          : CachedNetworkImageProvider(
+              item.senderAvatarUrl,
+              headers: const <String, String>{
+                'Referer': 'http://myapp.jwznb.com',
+              },
+            ),
       child: item.senderAvatarUrl.isEmpty
           ? const Icon(Icons.person, size: 18, color: Colors.grey)
           : null,
@@ -235,6 +240,9 @@ class MessageUnit extends StatelessWidget {
                     imageUrl: imageUrl,
                     width: 160,
                     fit: BoxFit.cover,
+                    httpHeaders: const <String, String>{
+                      'Referer': 'http://myapp.jwznb.com',
+                    },
                     placeholder: (_, __) => const SizedBox(
                       width: 160,
                       height: 120,

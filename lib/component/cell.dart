@@ -39,8 +39,10 @@ class Cell extends StatefulWidget {
   /// 主标题文本。反汇编里确认存在、样式为 13号黑色字。
   final String title;
 
-  /// 副标题（可选），显示在标题下方，用于联系人签名、设置项说明等场景。
-  final String? subtitle;
+  /// 副标题（可选），显示在标题下方，用于联系人签名、设置项说明，以及
+  /// 会话列表"[@你] ..."这类需要局部高亮的富文本摘要——类型放宽成 [Widget]
+  /// 而不是 [String]，调用方自己决定用 [Text] 还是 [RichText]。
+  final Widget? subtitle;
 
   /// 左侧内容：常见用法是配合 `ChatWidgets.buildAvatarWidget` 显示头像，或者传一个
   /// `Icon`；为空时不占位，整体退化成"纯文字 + 箭头"。
@@ -110,14 +112,13 @@ class _CellState extends State<Cell> {
         overflow: TextOverflow.ellipsis,
       ),
     ];
-    if (widget.subtitle != null && widget.subtitle!.isNotEmpty) {
+    if (widget.subtitle != null) {
       titleColumn
         ..add(const SizedBox(height: 2))
         ..add(
-          Text(
-            widget.subtitle!,
+          DefaultTextStyle.merge(
             style: resolvedSubtitleStyle,
-            overflow: TextOverflow.ellipsis,
+            child: widget.subtitle!,
           ),
         );
     }
@@ -126,7 +127,8 @@ class _CellState extends State<Cell> {
       mainAxisAlignment: MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.center,
       verticalDirection: VerticalDirection.down,
-      clipBehavior: Clip.none,
+      // Flutter 3.0.x 的 Row/Flex 没有 clipBehavior 具名参数（这是后来才加入的），
+      // 默认行为本来就是不裁剪，和这里想要的 Clip.none 等价，直接去掉。
       children: <Widget>[
         if (widget.leading != null) ...<Widget>[
           widget.leading!,
@@ -148,7 +150,8 @@ class _CellState extends State<Cell> {
       onLongPress: widget.onLongPress,
       // 反汇编里能看到 InkWell 的 highlightShape / containedInkWell / enableFeedback
       // 等几个布尔/枚举字段被显式设置，具体取值无法从文本确认，这里用标准列表项常见值。
-      highlightShape: BoxShape.rectangle,
+      // InkWell 的构造函数不暴露 highlightShape（内部固定为 BoxShape.rectangle，
+      // 调用 super 时写死），这里本来想设的值和默认行为一致，直接去掉这个参数。
       containedInkWell: true,
       child: Container(
         color: widget.backgroundColor,

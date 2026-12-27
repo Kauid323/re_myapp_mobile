@@ -597,7 +597,10 @@ class _LoginPageState extends State<LoginPage> {
       height: 48,
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
-          backgroundColor: ChatColors.primaryColorValue,
+          // dio/flutter 版本锁定在 3.0.x，ElevatedButton.styleFrom 此时还没有
+          // backgroundColor 具名参数（该参数是 Flutter 3.3 才加入的，此前只有
+          // primary/onPrimary），这里改用 primary。
+          primary: ChatColors.primaryColorValue,
         ),
         onPressed: _submitting ? null : onPressed,
         child: _submitting

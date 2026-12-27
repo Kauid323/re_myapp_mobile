@@ -204,6 +204,9 @@ class _RecommendPageState extends State<RecommendPage> {
             CircleAvatar(
               backgroundImage: NetworkImage(
                 Utils.getAvatarWithDefalut(item.avatarUrl),
+                headers: const <String, String>{
+                  'Referer': 'http://myapp.jwznb.com',
+                },
               ),
               radius: 24,
             ),

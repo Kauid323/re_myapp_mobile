@@ -171,7 +171,9 @@ class _SettingPageState extends State<SettingPage> {
               height: 44,
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red,
+                  // Flutter 3.0.x 的 OutlinedButton.styleFrom 还没有
+                  // foregroundColor（3.3 才加入），旧参数名是 primary。
+                  primary: Colors.red,
                   side: const BorderSide(color: Colors.red),
                 ),
                 onPressed: _loggingOut ? null : _logout,

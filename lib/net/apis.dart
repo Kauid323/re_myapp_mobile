@@ -111,7 +111,7 @@ class NetDio {
       return parse(response);
     } on NetException {
       rethrow;
-    } on DioException catch (e) {
+    } on DioError catch (e) {
       throw NetException(
         message: e.message ?? '网络请求异常',
         statusCode: e.response?.statusCode,

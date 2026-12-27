@@ -19,6 +19,7 @@
 // import；在那些文件真正落地之前，本文件单独编译会报 "找不到文件"，等对应
 // 任务完成后即可直接编译通过，不需要再改 my_home.dart。
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:package_info_plus/package_info_plus.dart';

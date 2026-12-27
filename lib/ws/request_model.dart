@@ -43,7 +43,7 @@ class Request {
 
   /// 转成 proto 的 [WSHeader]（只有 cmd 字段），供需要发送 protobuf 二进制帧
   /// 的场景使用。reqId 留空，暂未发现业务上强制要求填充的证据。
-  WSHeader toHeader() => WSHeader(cmd: cmd);
+  WSHeader toHeader() => WSHeader()..cmd = cmd;
 }
 
 // ---------------------------------------------------------------------------

@@ -31,11 +31,11 @@ abstract class ChatWidgets {
   /// `_GrowableList._growToNextCapacity` 扩容到能放 2 个元素），结合常见写法
   /// 判断容器是 `Stack`。
   ///
-  /// TODO(rebuild): 这个小圆点具体代表什么业务含义（在线状态？未读？VIP？）
-  /// 反汇编里没有看到判断条件（本次读到的范围内是无条件构建的），且
-  /// `CachedNetworkImage` 的 `httpHeaders`（`Map<String, String>(1)`）和
-  /// `BoxFit` 枚举的具体取值反汇编常量池只给了类型/长度信息，没有展开
-  /// 具体内容，这两处用了合理默认值。
+  /// TODO(rebuild): 小圆点具体业务含义（在线/未读/VIP？）反汇编未给出判断条件，
+  /// 无条件构建；`BoxFit` 具体取值同样没读出来，用了默认值。
+  /// httpHeaders 已确认：`user_detail.dart`/`contacts_detail.dart`/
+  /// `chat_record.dart` 三个独立文件的反汇编都记录了同一条 `Referer:
+  /// http://myapp.jwznb.com`，已加到下面的 CachedNetworkImage 调用里。
   static Widget buildAvatarWidget(
     String? avatarUrl, {
     double size = 40,
@@ -51,7 +51,10 @@ abstract class ChatWidgets {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorWidget: (BuildContext context, String url, Object error) =>
+        httpHeaders: const <String, String>{
+          'Referer': 'http://myapp.jwznb.com',
+        },
+        errorWidget: (BuildContext context, String url, dynamic error) =>
             Icon(Icons.person, size: size),
       ),
     );
@@ -88,6 +91,9 @@ abstract class ChatWidgets {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        httpHeaders: const <String, String>{
+          'Referer': 'http://myapp.jwznb.com',
+        },
         placeholder: (BuildContext context, String url) => SizedBox(
           width: size,
           height: size,
@@ -99,7 +105,7 @@ abstract class ChatWidgets {
             ),
           ),
         ),
-        errorWidget: (BuildContext context, String url, Object error) =>
+        errorWidget: (BuildContext context, String url, dynamic error) =>
             Icon(Icons.person, size: size),
       ),
     );
@@ -141,6 +147,9 @@ abstract class ChatWidgets {
           fit: BoxFit.cover,
           width: maxWidth,
           height: maxHeight,
+          httpHeaders: const <String, String>{
+            'Referer': 'http://myapp.jwznb.com',
+          },
           placeholder: (BuildContext context, String url) => SizedBox(
             width: maxWidth,
             height: maxHeight,
@@ -148,7 +157,7 @@ abstract class ChatWidgets {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
           ),
-          errorWidget: (BuildContext context, String url, Object error) =>
+          errorWidget: (BuildContext context, String url, dynamic error) =>
               SizedBox(
             width: maxWidth,
             height: maxHeight,

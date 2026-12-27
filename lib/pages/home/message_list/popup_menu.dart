@@ -93,10 +93,11 @@ class PopupMenu extends StatelessWidget {
   }
 
   Future<void> _copy(BuildContext context) async {
+    // BuildContext.mounted 是 Flutter 3.7+ 才有的 API，这里锁定的是 3.0.x，
+    // 改成在 await 之前先拿到 NavigatorState，避免 await 之后再用 context。
+    final NavigatorState navigator = Navigator.of(context);
     await Clipboard.setData(ClipboardData(text: item.content.text));
-    if (context.mounted) {
-      Navigator.of(context).pop();
-    }
+    navigator.pop();
   }
 
   Future<void> _recall(BuildContext context, WidgetRef ref) async {

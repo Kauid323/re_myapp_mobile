@@ -36,6 +36,7 @@ import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/proto/bot.pb.dart';
 import 'package:myapp_mobile/proto/common/common.pb.dart';
+import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
 import 'package:myapp_mobile/proto/user.pb.dart';
 
@@ -138,7 +139,10 @@ class _FriendAddPageState extends State<FriendAddPage>
     if (_userPreview == null) return;
     setState(() => _submitting = true);
     try {
-      await _net.applyFriendApi(userId: _userPreview!.userId);
+      await _net.applyFriendApi(
+        chatId: _userPreview!.userId,
+        chatType: ChatType.CT_P2P,
+      );
       Global.eventBus.fire(const TransEvent('reload_conversation_list', ''));
       if (mounted) {
         ScaffoldMessenger.of(context)
