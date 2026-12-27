@@ -23,14 +23,17 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart' as legacy_provider;
 
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/check_version.dart';
 import 'package:myapp_mobile/pages/login.dart';
-// TODO(rebuild): pages/home/home.dart（HomePage）是另一个子任务的产出，
-// 截至本文件编写时尚未落地，这里先按约定路径/类名引用。
 import 'package:myapp_mobile/pages/home/home.dart' show HomePage;
+import 'package:myapp_mobile/pages/contacts/mail_list.dart' show MailListPage;
+import 'package:myapp_mobile/pages/recommend/recommend.dart' show RecommendPage;
+import 'package:myapp_mobile/pages/dashboard/dashboard.dart' show DashboardPage;
+import 'package:myapp_mobile/provider/home_notifier.dart' show HomeNotifier;
 
 /// App 启动后的根路由页：决定进 [LoginPage] 还是主界面 [HomePage]。
 ///
@@ -125,14 +128,18 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           // token 可能已过期/失效：退出登录并回到 LoginPage。
           return const LoginPage();
         }
-        // TODO(rebuild): 反汇编里 `_MyHomePageState.build` 在拉取完用户信息
-        // 之后，还用 `ChangeNotifierProvider<ConversationListNotifier>` /
-        // `ChangeNotifierProvider<HomeNotifier>` 包了一层，但这两个
-        // provider 类（CONTRACT.md 第 6 节）截至本文件编写时还没有落地，
-        // 这里先直接返回 HomePage，等 provider 文件就位后应该在外面补上这
-        // 两层 Provider 包裹（参考反汇编证据：`_CreateInheritedProvider` +
-        // `ChangeNotifierProvider` 各出现两次，分别对应这两个 notifier）。
-        return const HomePage();
+        // ConversationListNotifier 是 riverpod StateNotifier（见
+        // provider/conversation_list.dart 的全局 conversationListProvider），
+        // main.dart 顶层的 ProviderScope 已经能覆盖到，不需要再包一层。
+        // HomeNotifier 是旧版 package:provider 的 ChangeNotifier——home.dart
+        // 内部用 `Provider.of<HomeNotifier>(context)` 读它（legacy_provider
+        // 别名），但之前这里没有任何地方用 ChangeNotifierProvider 包过它，
+        // HomePage 一旦被选中就会直接抛 ProviderNotFoundException 崩溃。
+        // 补上这一层包裹。
+        return legacy_provider.ChangeNotifierProvider<HomeNotifier>(
+          create: (_) => HomeNotifier(),
+          child: const TabbarWidget(),
+        );
       },
     );
   }
@@ -140,6 +147,89 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   Future<void> _loadUserInfo() async {
     final response = await NetDio.instance.getUserInfoApi();
     Global.userInfo = response.user;
+  }
+}
+
+/// App 主界面的底部 Tab 容器：会话 / 通讯录 / 推荐 / 我。
+///
+/// 反汇编证据（`asm/myapp_mobile/pages/my_home.dart`，class id 2340
+/// `TabbarWidget` / class id 1839 `_TabbarWidgetState`）：
+/// - `_TabbarWidgetState` 构造函数里按顺序把 4 个页面存进一个
+///   `List<Widget>`：`HomePage` / `MailListPage` / `RecommendPage` /
+///   `DashboardPage`（地址 0x553220~0x553250 四次 StoreField，顺序确凿）。
+/// - `build()` 用这个列表构造 `IndexedStack`（当前选中页用 `field_13` 这个
+///   int 索引，初始值 0，见构造函数 `r3->field_13 = 0`），下面搭了一个
+///   `BottomNavigationBar`，4 个 `BottomNavigationBarItem`，`onTap` 回调更新
+///   索引（地址 0x7b3e04 起）。
+/// - 4 个 tab 的文案和图标码点能在 `objs.txt` 里直接读到（`Obj!IconData`
+///   字面量，`MaterialIcons` 字体）：
+///   - "会话" icon 0xf1c6（对应 HomePage，语义上也是唯一说得通的配对——
+///     会话列表就是进 App 看到的那个页面）
+///   - "通讯录" icon 0xf26e（对应 MailListPage，该类所在目录就是
+///     `pages/contacts/`）
+///   - "推荐" icon 0xe5fa（对应 RecommendPage）
+///   - "我" icon 0xe48d（对应 DashboardPage，设置/个人中心页）
+///   这里按页面类名和 Tab 文案的语义对应关系配对，不是按 objs.txt 里几个
+///   `BottomNavigationBarItem` 对象的堆地址顺序猜的——之前在
+///   `common_behavior.dart` 的 `TargetPlatform` 分组上吃过"地址顺序≠声明
+///   顺序"的亏，这次改用更可靠的语义匹配，不重蹈覆辙。
+///   图标码点直接用 `IconData(..., fontFamily: 'MaterialIcons')` 精确还原，
+///   不猜测对应的 `Icons.xxx` 具名常量。
+class TabbarWidget extends StatefulWidget {
+  const TabbarWidget({super.key});
+
+  @override
+  State<TabbarWidget> createState() => _TabbarWidgetState();
+}
+
+class _TabbarWidgetState extends State<TabbarWidget> {
+  static const List<Widget> _pages = <Widget>[
+    HomePage(),
+    MailListPage(),
+    RecommendPage(),
+    DashboardPage(),
+  ];
+
+  static const List<BottomNavigationBarItem> _items = <BottomNavigationBarItem>[
+    BottomNavigationBarItem(
+      icon: Icon(IconData(0xf1c6, fontFamily: 'MaterialIcons')),
+      label: '会话',
+    ),
+    BottomNavigationBarItem(
+      icon: Icon(IconData(0xf26e, fontFamily: 'MaterialIcons')),
+      label: '通讯录',
+    ),
+    BottomNavigationBarItem(
+      icon: Icon(IconData(0xe5fa, fontFamily: 'MaterialIcons')),
+      label: '推荐',
+    ),
+    BottomNavigationBarItem(
+      icon: Icon(IconData(0xe48d, fontFamily: 'MaterialIcons')),
+      label: '我',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    // 当前选中的 Tab 下标用 HomeNotifier.currentTabIndex（已经在
+    // provider/home_notifier.dart 里按 CONTRACT.md 第 6 节建好了，但此前
+    // 一直没有真正的消费方），而不是本地 State 字段——这样以后别的页面
+    // 想跳回"会话"Tab，直接改这个 notifier 的值就行，不需要再找
+    // TabbarWidget 的 State。
+    final HomeNotifier homeNotifier = legacy_provider.Provider.of<HomeNotifier>(context);
+    return Scaffold(
+      body: IndexedStack(
+        index: homeNotifier.currentTabIndex,
+        alignment: AlignmentDirectional.topStart,
+        children: _pages,
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        items: _items,
+        currentIndex: homeNotifier.currentTabIndex,
+        type: BottomNavigationBarType.fixed,
+        onTap: (int index) => homeNotifier.currentTabIndex = index,
+      ),
+    );
   }
 }
 

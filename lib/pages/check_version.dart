@@ -191,9 +191,18 @@ abstract class CheckVersionChecker {
     if (data == null) return null;
     // TODO(rebuild): 字段名（hasNewVersion/latestVersion/desc/downloadUrl）
     // 未在反汇编中逐一确认，按常见的版本检查接口形状推断。
-    final bool hasNewVersion = data['hasNewVersion'] == true ||
-        data['forceUpdate'] == true ||
-        (data['latestVersion'] != null && data['latestVersion'] != versionCode);
+    //
+    // 修正：之前这里还有一条 `data['latestVersion'] != versionCode` 的兜底判断，
+    // 但 `versionCode` 传入的是构建号（见 my_home.dart 的
+    // `info.buildNumber.isNotEmpty ? info.buildNumber : info.version`，比如
+    // "5"），而 `latestVersion` 大概率是形如 "1.0.5" 的版本名——这两种格式
+    // 几乎永远不相等，导致只要服务端响应体里带了 latestVersion 字段，不管
+    // 版本是否真的更新，弹窗每次都会跳出来（这正是用户反馈的"一进去就弹"）。
+    // 字段名本身都还没确认，没有把握再去猜一套可靠的版本号比较方式，这里
+    // 改成只信服务端明确给出的布尔标志位，拿不到就不弹——宁可漏弹，不能
+    // 每次都误弹。
+    final bool hasNewVersion =
+        data['hasNewVersion'] == true || data['forceUpdate'] == true;
     if (!hasNewVersion) return null;
     return CheckVersionResult(
       desc: (data['desc'] ?? data['updateDesc'] ?? '') as String,

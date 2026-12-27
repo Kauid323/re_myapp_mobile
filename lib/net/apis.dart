@@ -73,9 +73,14 @@ class NetDio {
         InterceptorsWrapper(
           onRequest: (options, handler) {
             options.headers['token'] = Global.token;
-            // TODO(rebuild): 反汇编中能确认存在 accept 头注入，但具体取值无法从反汇编文本
-            // 还原，这里先用 application/json 作为最小可用实现。
-            options.headers['accept'] = 'application/json';
+            // 修正：反汇编原文（net/apis.dart 反汇编 0x52ba00~0x52ba14）紧跟在
+            // "accept" 字符串后面的字面量就是 "application/x-protobuf"，不是
+            // 之前猜的 "application/json"——用错的 Accept 头会导致走 dioProto
+            // 的接口（包括 v1/conversation/list 会话列表）拿到服务端按
+            // Accept 协商返回的非预期响应体，而 ConversationListResponse
+            // .fromBuffer() 在非 protobuf 字节上解析失败/返回空数据，这正是
+            // "打开 App 解析不了会话"的根因。
+            options.headers['accept'] = 'application/x-protobuf';
             handler.next(options);
           },
         ),
