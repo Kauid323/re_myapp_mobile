@@ -180,7 +180,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                 isDense: true,
                 filled: true,
                 fillColor: Colors.grey.shade100,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                // 修正（2026-12-27，真实反馈 + 反汇编核实）：反汇编里现场构造的
+                // EdgeInsets 四个字段是 10.0 / 0.0 / 10.0 / 0.0，即
+                // horizontal:10, vertical:0——之前写反了（写成只有垂直方向
+                // 10），多出来的纵向内边距就是搜索框看起来偏大的真正原因。
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide.none,
