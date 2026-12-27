@@ -34,8 +34,9 @@ myapp_mobile_rebuilt/
 ├── android/              # 完整 Android 工程（包名 com.yhchat.app，minSdk 19 / targetSdk 31）
 ├── ios/                  # Info.plist / AppDelegate 已提供；Xcode 工程文件需在外部环境跑一次
 │                         # `flutter create --platforms=ios .` 补全，见 docs/README_IOS_PROJECT.md
-├── assets/images/        # 目录结构已建好，图片文件本身需要你从原 APK 手工拷贝
-│                         # （本工程没有提取任何二进制图片资源）
+├── images/               # 12 张真实 PNG，已从原 APK（yunhu-1.0.4-3.apk）的
+│                         # flutter_assets 里解出；真实路径是根级 images/（不带
+│                         # assets/ 前缀），和代码注释里反查出的字面量路径一致。
 ├── test/                 # 空，未编写测试
 ├── docs/
 │   ├── CONTRACT.md                —— 各重建子任务共同遵守的命名/架构约定，

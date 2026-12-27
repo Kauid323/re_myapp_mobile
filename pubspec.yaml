@@ -99,8 +99,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/contacts/
-    - assets/images/dashboard/
-    - assets/images/login/
+    # 修正：从原 APK（yunhu-1.0.4-3.apk）的 flutter_assets 里实际解出的路径是
+    # assets/flutter_assets/images/...（即原始工程里图片目录是根级 images/，
+    # 不带 assets/ 前缀），和代码注释里反汇编反查出的字符串字面量 `images/contacts/...`
+    # 等完全吻合。原先占位的 `assets/images/` 路径是猜测，已改成真实路径，并把
+    # 12 张真实 PNG（不是占位空目录）从 APK 解出放到了对应目录。
+    - images/contacts/
+    - images/dashboard/
+    - images/login/
   # fonts:
   #   - family: MaterialIcons  # 由 Flutter SDK 自带，无需声明
