@@ -135,15 +135,37 @@ class NetDio {
     throw NetException(message: 'protobuf 响应体类型异常: ${data.runtimeType}');
   }
 
+  /// 统一发起 protobuf POST 请求，绕开 dio 4.x `DefaultTransformer` 对二进制
+  /// body 的破坏性处理。
+  ///
+  /// `dio` 4.x 的 `DefaultTransformer.transformRequest` 对非 JSON
+  /// contentType、非 String、非 Map 的 `data` 一律走 `data.toString()`
+  /// 分支（见 pub.dev 文档：`return data.toString();`）。我们这里的 `data`
+  /// 是 `writeToBuffer()` 产出的 `List<int>`/`Uint8List`，`toString()` 出来
+  /// 的是形如 `"[10, 3, 97, 98, 99]"` 这种十进制数字的字面量字符串，根本不是
+  /// 原始二进制——服务端收到的从来都不是合法 protobuf，这才是会话列表/通讯录
+  /// （以及其它所有 protobuf 写接口）一直报"请求参数错误"的真正原因，跟
+  /// RequestHeader、accept 头都没关系（full.proto 原文也写明 RequestHeader
+  /// "事实上没什么用，客户端可不填"）。
+  ///
+  /// 解法：给这次请求单独指定 `requestEncoder`，无视 transformer 产出的那个
+  /// 被污染的字符串参数，直接返回我们已经序列化好的原始 `bytes`，这样最终进
+  /// `HttpClientAdapter` 的字节就是真正的 protobuf 数据。
+  Future<Response> _postProto(String path, List<int> bytes) {
+    return dioProto.post(
+      path,
+      data: bytes,
+      options: Options(requestEncoder: (_, __) => bytes),
+    );
+  }
+
   /// 构造请求体里的 `RequestHeader`（`req_id`/`user_id`）。
   ///
-  /// 之前所有带 `header` 字段（`RequestHeader`）的 protobuf 请求（会话列表、
-  /// 通讯录等）都从没填过这个字段——不是业务上不需要，是重建时漏掉了。服务端对
-  /// 会话列表/通讯录接口校验了这个字段，缺失时直接返回业务错误码 +
-  /// "请求参数错误"，而不是把它当成可选字段忽略。`user_id` 在 proto 里是
-  /// int64，但 [Global.userInfo.userId] 是字符串，这里做一次解析，解析失败
-  /// （比如还没登录完成、字段是空串）时退化为不带 user_id 的空 header，不让
-  /// 这里的异常影响到请求本身。
+  /// 更正（核对 full.proto 原文后）：`RequestHeader` 官方原文明确标注"事实上
+  /// 没什么用，客户端可不填（官方自己都不填）"，不是触发"请求参数错误"的原因
+  /// ——之前这里的注释说这是根因是错的，真正原因见 [_postProto]。这里继续顺带
+  /// 把 user_id 填上纯粹是"不填也没坏处、填了更贴近完整字段"，不是必需项，
+  /// 不要再把它当成关键修复点。
   RequestHeader _reqHeader() {
     final header = RequestHeader();
     final String idStr = Global.userInfo.userId;
@@ -280,7 +302,7 @@ class NetDio {
   Future<UserGetResponse> getUserInfoById({required String userId}) {
     final request = UserGetRequest()..userId = userId;
     return _run<UserGetResponse>(
-      () => dioProto.post('v1/user/get-user', data: request.writeToBuffer()),
+      () => _postProto('v1/user/get-user', request.writeToBuffer()),
       (resp) => UserGetResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -289,7 +311,7 @@ class NetDio {
   Future<UserEditResponse> editUserAvatarApi({required String avatarUrl}) {
     final request = UserEditRequest()..avatarUrl = avatarUrl;
     return _run<UserEditResponse>(
-      () => dioProto.post('v1/user/edit-avatar', data: request.writeToBuffer()),
+      () => _postProto('v1/user/edit-avatar', request.writeToBuffer()),
       (resp) => UserEditResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -298,7 +320,7 @@ class NetDio {
   Future<UserEditResponse> editUserNicknameApi({required String nickname}) {
     final request = UserEditRequest()..nickname = nickname;
     return _run<UserEditResponse>(
-      () => dioProto.post('v1/user/edit-nickname', data: request.writeToBuffer()),
+      () => _postProto('v1/user/edit-nickname', request.writeToBuffer()),
       (resp) => UserEditResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -364,9 +386,9 @@ class NetDio {
       ..header = _reqHeader()
       ..hash = hash;
     return _run<AddressBookResponse>(
-      () => dioProto.post(
+      () => _postProto(
         'v1/friend/address-book-list',
-        data: request.writeToBuffer(),
+        request.writeToBuffer(),
       ),
       (resp) => AddressBookResponse.fromBuffer(_bytes(resp)),
     );
@@ -382,9 +404,9 @@ class NetDio {
         ..page = page
         ..size = size);
     return _run<FriendRequestListResponse>(
-      () => dioProto.post(
+      () => _postProto(
         'v1/friend/request-list',
-        data: request.writeToBuffer(),
+        request.writeToBuffer(),
       ),
       (resp) => FriendRequestListResponse.fromBuffer(_bytes(resp)),
     );
@@ -447,7 +469,7 @@ class NetDio {
         ..page = page
         ..size = size);
     return _run<ConversationListResponse>(
-      () => dioProto.post('v1/conversation/list', data: request.writeToBuffer()),
+      () => _postProto('v1/conversation/list', request.writeToBuffer()),
       (resp) => ConversationListResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -502,7 +524,7 @@ class NetDio {
   // 不需要改签名。
   Future<MsgSendResponse> sendMessage(MsgSendRequest request) {
     return _run<MsgSendResponse>(
-      () => dioProto.post('v1/msg/send-message', data: request.writeToBuffer()),
+      () => _postProto('v1/msg/send-message', request.writeToBuffer()),
       (resp) => MsgSendResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -520,7 +542,7 @@ class NetDio {
       ..size = size
       ..previousMsgId = previousMsgId;
     return _run<MsgListResponse>(
-      () => dioProto.post('v1/msg/list-message', data: request.writeToBuffer()),
+      () => _postProto('v1/msg/list-message', request.writeToBuffer()),
       (resp) => MsgListResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -536,7 +558,7 @@ class NetDio {
       ..chatId = chatId
       ..chatType = chatType;
     return _run<ThinResponse>(
-      () => dioProto.post('v1/msg/recall-msg', data: request.writeToBuffer()),
+      () => _postProto('v1/msg/recall-msg', request.writeToBuffer()),
       (resp) => ThinResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -546,7 +568,7 @@ class NetDio {
   Future<GetBotInstructionResponse> getInstructionList({required String botId}) {
     final request = GetBotInstructionRequest()..botId = botId;
     return _run<GetBotInstructionResponse>(
-      () => dioProto.post('v1/instruction/list', data: request.writeToBuffer()),
+      () => _postProto('v1/instruction/list', request.writeToBuffer()),
       (resp) => GetBotInstructionResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -589,7 +611,7 @@ class NetDio {
       ..avatarUrl = avatarUrl
       ..private = private;
     return _run<CreateBotResponse>(
-      () => dioProto.post('v1/bot/create-bot', data: request.writeToBuffer()),
+      () => _postProto('v1/bot/create-bot', request.writeToBuffer()),
       (resp) => CreateBotResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -598,7 +620,7 @@ class NetDio {
   Future<BotInfoResponse> getBotInfo({required String id}) {
     final request = BotInfoRequest()..id = id;
     return _run<BotInfoResponse>(
-      () => dioProto.post('v1/bot/bot-info', data: request.writeToBuffer()),
+      () => _postProto('v1/bot/bot-info', request.writeToBuffer()),
       (resp) => BotInfoResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -656,7 +678,7 @@ class NetDio {
       ..introduction = introduction
       ..avatarUrl = avatarUrl;
     return _run<CreateGroupResponse>(
-      () => dioProto.post('v1/group/create-group', data: request.writeToBuffer()),
+      () => _postProto('v1/group/create-group', request.writeToBuffer()),
       (resp) => CreateGroupResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -697,7 +719,7 @@ class NetDio {
       request.blockFriends = Int64(blockFriends ? 1 : 0);
     }
     return _run<ThinResponse>(
-      () => dioProto.post('v1/group/edit-group', data: request.writeToBuffer()),
+      () => _postProto('v1/group/edit-group', request.writeToBuffer()),
       (resp) => ThinResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -706,7 +728,7 @@ class NetDio {
   Future<GroupInfoResponse> getGroupInfoApi({required String groupId}) {
     final request = GroupInfoRequest()..groupId = groupId;
     return _run<GroupInfoResponse>(
-      () => dioProto.post('v1/group/info', data: request.writeToBuffer()),
+      () => _postProto('v1/group/info', request.writeToBuffer()),
       (resp) => GroupInfoResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -721,7 +743,7 @@ class NetDio {
     final request = GroupInfoRequest()..groupId = groupId;
     return _run<ThinResponse>(
       () =>
-          dioProto.post('v1/group/dismiss-group', data: request.writeToBuffer()),
+          _postProto('v1/group/dismiss-group', request.writeToBuffer()),
       (resp) => ThinResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -740,7 +762,7 @@ class NetDio {
         ..page = page
         ..size = size);
     return _run<GroupMemberListResponse>(
-      () => dioProto.post('v1/group/list-member', data: request.writeToBuffer()),
+      () => _postProto('v1/group/list-member', request.writeToBuffer()),
       (resp) => GroupMemberListResponse.fromBuffer(_bytes(resp)),
     );
   }
@@ -767,7 +789,7 @@ class NetDio {
   Future<MedalListResponse> getMedalList() {
     final request = MedalListRequest();
     return _run<MedalListResponse>(
-      () => dioProto.post('v1/user/medal', data: request.writeToBuffer()),
+      () => _postProto('v1/user/medal', request.writeToBuffer()),
       (resp) => MedalListResponse.fromBuffer(_bytes(resp)),
     );
   }
