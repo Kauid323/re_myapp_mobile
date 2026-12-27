@@ -88,11 +88,12 @@
 - **置信度**：中等。
 
 ### `device_info_plus`
-- **推断版本**：`4.1.2`（修正：原占位 ~8.0.0 依赖 ffi ^2.0.1，与 file_picker 4.x 要求的
-  ffi ^1.1.2 冲突，CI 跑 `flutter pub get` 直接 version solving failed；4.1.2
-  （2022-08-14）不直接依赖 ffi，落在构建窗口内）。
-- **依据**：`BaseDeviceInfo` 空抽象基类的结构证据原本指向 8.0.0，但 8.0.0（2022-10-27）
-  晚于构建窗口且有 ffi 冲突，两者矛盾未解决，这里优先满足 pub get 通过。
+- **推断版本**：`3.2.4`（二次修正：4.1.2 虽然自身不直接依赖 ffi，但传递依赖
+  `device_info_plus_windows ^4.0.0` 仍要求 ffi ^2.0.1，和 file_picker 冲突依旧存在。
+  3.2.4（2022-06-06）的 `device_info_plus_windows ^2.1.1` 只要求 ffi ^1.0.0，
+  与 file_picker 的 ffi ^1.1.2 约束有交集，可以共存）。
+- **依据**：`BaseDeviceInfo` 空抽象基类的结构证据原本指向 8.0.0，但 8.0.0 晚于构建窗口
+  且有 ffi 冲突，两者矛盾未解决，这里优先满足 pub get 通过。
 - **⚠️ 附带发现**：asm 目录下同时存在**已废弃的旧包** `device_info` 和 `device_info_platform_interface` 的完整反汇编。`platform_device_id` 包的方法体中**直接调用**了旧包 `device_info` 的 `DeviceInfoPlugin::androidInfo()`/`iosInfo()`。说明代码库中新旧两套设备信息方案并存。
 - **置信度**：中等，且版本号和结构证据存在未解决的矛盾。
 
@@ -246,7 +247,7 @@
 | shared_preferences | ^2.0.15 | ~2.0.15 | 维持 | 中等偏强 |
 | sqflite | ^2.1.0 | 2.0.3+1 | 修正（CI 编译失败反证） | 强 |
 | path_provider | ^2.0.11 | ~2.0.11 | 维持 | 中等 |
-| device_info_plus | ^8.0.0 | 4.1.2 | 修正（ffi 冲突 + 发布时间矛盾，见上） | 中等 |
+| device_info_plus | ^8.0.0 | 3.2.4 | 二次修正（ffi 冲突 + 发布时间矛盾，见上） | 中等 |
 | package_info_plus | ^3.0.2 | 1.4.2 | 修正（ffi 冲突 + 发布时间矛盾，见上） | 弱 |
 | platform_device_id | ^1.0.1 | ^1.0.1 | 维持 | 中等 |
 | uuid | ^3.0.6 | ^3.0.6 | 维持 | 中等 |
