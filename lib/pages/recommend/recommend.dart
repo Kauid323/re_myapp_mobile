@@ -10,9 +10,10 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
+import 'package:myapp_mobile/pages/home/conversation_detail.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
-import 'package:myapp_mobile/utils/utils.dart';
 
 /// 单条推荐项（机器人或群），由 [RecommendPage] 内部使用。
 ///
@@ -44,9 +45,17 @@ class RecommendItem {
       introduction:
           (json['introduction'] ?? json['introductions'] ?? '') as String,
       isBot: isBot,
-      isAdd: json['isAdd'] == true,
-      isApply: json['isApply'] == true,
+      isAdd: _truthy(json['isAdd']),
+      isApply: _truthy(json['isApply']),
     );
+  }
+
+  static bool _truthy(dynamic value) {
+    if (value == null) return false;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    final String text = value.toString().toLowerCase();
+    return text == 'true' || text == '1' || text == '2';
   }
 
   final String chatId;
@@ -185,58 +194,61 @@ class _RecommendPageState extends State<RecommendPage> {
         ),
       );
     }
-    if (_items.isEmpty) {
-      return const Center(child: Text('暂无推荐'));
-    }
-    return RefreshIndicator(
-      onRefresh: _loadRecommend,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        shrinkWrap: false,
-        itemCount: _items.length,
-        itemBuilder: (context, index) => _buildItem(_items[index]),
+    final List<RecommendItem> bots =
+        _items.where((RecommendItem e) => e.isBot).toList();
+    final List<RecommendItem> groups =
+        _items.where((RecommendItem e) => !e.isBot).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+      child: ListView(
+        children: <Widget>[
+          if (groups.isNotEmpty) ...<Widget>[
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text(
+                '推荐群聊',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+            ),
+            ...groups.map(_buildItem),
+          ],
+          if (bots.isNotEmpty) ...<Widget>[
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text(
+                '推荐机器人',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
+            ),
+            ...bots.map(_buildItem),
+          ],
+        ],
       ),
     );
   }
 
   Widget _buildItem(RecommendItem item) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
+    return GestureDetector(
+      onTap: item.isAdd ? () => _toConversationDetail(item) : null,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: Row(
           children: [
-            CircleAvatar(
-              backgroundImage: NetworkImage(
-                Utils.getAvatarWithDefalut(item.avatarUrl),
-                headers: const <String, String>{
-                  'Referer': 'http://myapp.jwznb.com',
-                },
-              ),
-              radius: 24,
-            ),
+            ChatWidgets.buildAvatarWithSizeWidget(item.avatarUrl, 48),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          item.nickname,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (item.isBot) ...[
-                        const SizedBox(width: 6),
-                        const _Badge(text: '机器人'),
-                      ] else ...[
-                        const SizedBox(width: 6),
-                        const _Badge(text: '群聊'),
-                      ],
-                    ],
+                  Text(
+                    item.nickname,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
                   ),
                   if (item.introduction.isNotEmpty) ...[
                     const SizedBox(height: 4),
@@ -258,34 +270,38 @@ class _RecommendPageState extends State<RecommendPage> {
     );
   }
 
+  void _toConversationDetail(RecommendItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ConversationDetailPage(
+          chatId: item.chatId,
+          chatType: (item.isBot ? ChatType.CT_BOT : ChatType.CT_GROUP).value,
+          title: item.nickname,
+        ),
+      ),
+    );
+  }
+
   Widget _buildActionButton(RecommendItem item) {
+    const TextStyle statusStyle = TextStyle(
+      color: Color(0xFF9074F4),
+      fontSize: 12,
+      fontWeight: FontWeight.bold,
+    );
     if (item.isAdd) {
-      return const Text('已加入', style: TextStyle(color: Colors.grey));
+      return const Text('已进群', style: statusStyle);
     }
     if (item.isApply) {
-      return const Text('已申请', style: TextStyle(color: Colors.grey));
+      return const Text('已申请', style: statusStyle);
     }
     return OutlinedButton(
       onPressed: () => _onApply(item),
-      child: const Text('加入'),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: Colors.blueGrey.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(4),
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-      child: Text(text, style: const TextStyle(fontSize: 10)),
+      child: const Text('申请', style: statusStyle),
     );
   }
 }

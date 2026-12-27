@@ -188,43 +188,81 @@ class _ContactGroupSectionState extends State<ContactGroupSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        InkWell(
+        GestureDetector(
           onTap: () => setState(() => _expanded = !_expanded),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Row(
               children: <Widget>[
-                Text(
-                  '${group.title} (${group.list.length})',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: Image.asset(
+                    _expanded
+                        ? 'images/contacts/contacts_bottom_arrow.png'
+                        : 'images/contacts/contacts_right_arrow.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Icon(
+                      _expanded
+                          ? Icons.keyboard_arrow_down
+                          : Icons.keyboard_arrow_right,
+                      size: 12,
+                    ),
+                  ),
                 ),
-                const Spacer(),
-                // images/contacts/contacts_bottom_arrow.png / contacts_right_arrow.png
-                // 对应的展开/收起箭头，二进制图片资源本身不处理，这里用 Material 图标代替。
-                Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_down
-                      : Icons.keyboard_arrow_right,
+                const SizedBox(width: 4),
+                Text(
+                  group.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '${group.list.length}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey,
+                  ),
                 ),
               ],
             ),
           ),
         ),
         if (_expanded)
-          ...group.list.map(
-            (ContactFriend friend) => ListTile(
-              leading: ChatWidgets.buildAvatarWidget(friend.avatarUrl),
-              title: Text(friend.title),
-              subtitle: friend.subtitle.isEmpty ? null : Text(friend.subtitle),
-              trailing: friend.type == 'invite' && friend.handled
-                  ? const Text(
-                      '已处理',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
-                    )
-                  : null,
+          ...group.list.map((ContactFriend friend) {
+            return InkWell(
               onTap: () => widget.onTapFriend(friend),
-            ),
-          ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                child: Row(
+                  children: <Widget>[
+                    ChatWidgets.buildAvatarWithSizeWidget(friend.avatarUrl, 32),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        friend.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.black,
+                        ),
+                      ),
+                    ),
+                    if (friend.type == 'invite' && friend.handled)
+                      const Text(
+                        '已处理',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          }),
       ],
     );
   }

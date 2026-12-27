@@ -37,14 +37,15 @@ import 'package:myapp_mobile/proto/friend.pb.dart';
 
 import 'contact_group.dart';
 import 'contacts_detail.dart';
-import 'mail_list.dart';
 import 'user_detail.dart';
 
 /// 通讯录首页（反汇编确认的真实类名）：合并展示"申请/邀请"分组 + 通讯录分组
 /// （用户/群聊/机器人等）。实现与 [ContactGroupPage]（`contact_group.dart`）等价，
 /// 见本文件头注释里的说明。
 class ContactPage extends StatefulWidget {
-  const ContactPage({super.key});
+  const ContactPage({super.key, this.searchKeyword = ''});
+
+  final String searchKeyword;
 
   @override
   State<ContactPage> createState() => _ContactPageState();
@@ -54,6 +55,7 @@ class _ContactPageState extends State<ContactPage> {
   bool _loading = false;
   String? _error;
   List<ContactGroup> _groups = const <ContactGroup>[];
+  String get _keyword => widget.searchKeyword.trim();
 
   @override
   void initState() {
@@ -140,24 +142,7 @@ class _ContactPageState extends State<ContactPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('通讯录'),
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(Icons.search),
-            tooltip: '搜索',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const MailListPage()),
-              );
-            },
-          ),
-        ],
-      ),
-      body: _buildBody(),
-    );
+    return _buildBody();
   }
 
   Widget _buildBody() {
@@ -176,15 +161,33 @@ class _ContactPageState extends State<ContactPage> {
         ),
       );
     }
-    if (_groups.isEmpty) {
-      return const Center(child: Text('暂无联系人'));
+    final List<ContactGroup> groups = _keyword.isEmpty
+        ? _groups
+        : _groups
+            .map((ContactGroup g) => ContactGroup(
+                  title: g.title,
+                  expanded: g.expanded,
+                  list: g.list
+                      .where((ContactFriend f) =>
+                          f.title.contains(_keyword) ||
+                          f.subtitle.contains(_keyword))
+                      .toList(),
+                ))
+            .where((ContactGroup g) => g.list.isNotEmpty)
+            .toList();
+    if (groups.isEmpty) {
+      return Center(
+        child: Text(_keyword.isEmpty ? '暂无联系人' : '没有找到联系人',
+            style: const TextStyle(color: Colors.grey)),
+      );
     }
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.builder(
-        itemCount: _groups.length,
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: groups.length,
         itemBuilder: (BuildContext context, int index) => ContactGroupSection(
-          group: _groups[index],
+          group: groups[index],
           onTapFriend: _onTapFriend,
         ),
       ),

@@ -27,6 +27,7 @@ class MessageItem {
     this.sequence = 0,
     this.isRecall = false,
     this.parentId = '',
+    this.senderType = SenderType.SENDER_TYPE_UNKNOWN,
   });
 
   /// 消息 ID。
@@ -62,6 +63,9 @@ class MessageItem {
   final bool isRecall;
   final String parentId;
 
+  /// 发送者类型（BOT 时消息旁展示机器人标识）。
+  final SenderType senderType;
+
   /// 从服务端返回的 [MsgListResponseMsgItem] 构造 UI 模型。
   ///
   /// [chatId] / [chatType] 由调用方（当前所在会话的上下文）传入，见上面
@@ -84,6 +88,7 @@ class MessageItem {
       sequence: item.sequence.toInt(),
       isRecall: item.isRecall.toInt() != 0,
       parentId: item.parentId,
+      senderType: item.sender.senderType,
       sendStatus: MessageSendStatus.success,
     );
   }

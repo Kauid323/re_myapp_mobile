@@ -40,6 +40,45 @@ class BotInfoRequest extends GeneratedMessage {
   void clearId() => clearField(2);
 }
 
+/// 停用/恢复机器人请求（1.0.12+13 新增，full.proto 未收录）。
+class BotStopRequest extends GeneratedMessage {
+  static final BuilderInfo _i = BuilderInfo('BotStopRequest', createEmptyInstance: create)
+    ..aOM<RequestHeader>(1, 'header', subBuilder: RequestHeader.create, protoName: 'header')
+    ..aOS(2, 'botId', protoName: 'botId')
+    ..aInt64(3, 'isStop', protoName: 'isStop')
+    ..hasRequiredFields = false;
+
+  BotStopRequest._() : super();
+  factory BotStopRequest() => BotStopRequest._();
+  factory BotStopRequest.fromBuffer(List<int> i, [ExtensionRegistry r = ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
+  factory BotStopRequest.fromJson(String i, [ExtensionRegistry r = ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
+  @override
+  BotStopRequest clone() => BotStopRequest()..mergeFromMessage(this);
+  @override
+  BotStopRequest copyWith(void Function(BotStopRequest) updates) => super.copyWith((message) => updates(message as BotStopRequest)) as BotStopRequest;
+  @override
+  BuilderInfo get info_ => _i;
+  @override
+  BotStopRequest createEmptyInstance() => create();
+  static BotStopRequest create() => BotStopRequest._();
+  static PbList<BotStopRequest> createRepeated() => PbList<BotStopRequest>();
+  static BotStopRequest? _defaultInstance;
+  static BotStopRequest getDefault() => _defaultInstance ??= create()..freeze();
+
+  RequestHeader get header => getField(1) as RequestHeader;
+  set header(RequestHeader v) => setField(1, v);
+  bool hasHeader() => hasField(1);
+  void clearHeader() => clearField(1);
+  String get botId => getField(2) as String;
+  set botId(String v) => setField(2, v);
+  bool hasBotId() => hasField(2);
+  void clearBotId() => clearField(2);
+  Int64 get isStop => getField(3) as Int64;
+  set isStop(Int64 v) => setField(3, v);
+  bool hasIsStop() => hasField(3);
+  void clearIsStop() => clearField(3);
+}
+
 /// 获取机器人信息返回信息
 class BotInfoResponse extends GeneratedMessage {
   static final BuilderInfo _i = BuilderInfo('BotInfoResponse', createEmptyInstance: create)

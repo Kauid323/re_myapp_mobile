@@ -155,6 +155,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:myapp_mobile/common/feng_twemoji.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/models/message.dart';
 import 'package:myapp_mobile/net/apis.dart';
@@ -375,7 +376,8 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
   /// 对应反汇编 `buildTextField()`（约 1089~1715 行区间内被调用）。
   Widget _buildInputBar(BuildContext context) {
     final bool canSend = _textController.text.trim().isNotEmpty && !_sending;
-    return Padding(
+    return Container(
+      color: const Color(0xE5F1F3F4),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -406,12 +408,14 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
                 maxLines: 5,
                 textInputAction: TextInputAction.newline,
                 decoration: const InputDecoration(
-                  isCollapsed: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  hintText: '请输入消息',
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(18)),
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.all(Radius.circular(5)),
                   ),
-                  hintText: '发消息',
                 ),
                 onTap: () {
                   if (_showEmojiPanel || _showMorePanel) {
@@ -457,29 +461,23 @@ class _InputMessageViewState extends ConsumerState<InputMessageView> {
     );
   }
 
-  /// 表情面板：fengtwemoji 包缺失（CONTRACT.md 0.1 节），用占位的 unicode emoji
-  /// 按钮代替真正的云湖自定义表情资源。
-  // TODO(rebuild): fengtwemoji 包缺失，这里只是占位 Widget。
+  /// 表情面板：使用原版的 68 个自定义表情 SVG。
   Widget _buildEmojiPanel(BuildContext context) {
-    const List<String> placeholderEmojis = <String>[
-      '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😜',
-      '🤔', '😎', '😭', '😡', '👍', '👏', '🙏', '🎉',
-    ];
-    return SizedBox(
-      height: 220,
+    return Container(
+      height: 250,
+      decoration: const BoxDecoration(color: Color(0xE5F1F3F4)),
+      padding: const EdgeInsets.all(20),
       child: GridView.builder(
-        padding: const EdgeInsets.all(8),
+        padding: EdgeInsets.zero,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 8,
         ),
-        itemCount: placeholderEmojis.length,
+        itemCount: kFengTwemojiShortcodes.length,
         itemBuilder: (BuildContext context, int index) {
-          final String emoji = placeholderEmojis[index];
-          // 对应反汇编里表情面板点击表情调用的
-          // `InputTextController.addEmoji`（约 7603 行附近确认的真实调用）。
+          final String name = kFengTwemojiShortcodes[index];
           return InkWell(
-            onTap: () => _textController.addEmoji(emoji),
-            child: Center(child: Text(emoji, style: const TextStyle(fontSize: 22))),
+            onTap: () => _textController.addEmoji(name),
+            child: Center(child: FengTwemoji(name)),
           );
         },
       ),

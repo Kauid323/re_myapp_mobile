@@ -27,7 +27,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/common/widget.dart';
-import 'package:myapp_mobile/component/cell.dart';
 import 'package:myapp_mobile/pages/home/conversation_detail.dart';
 import 'package:myapp_mobile/provider/conversation_list.dart';
 import 'package:myapp_mobile/utils/utils.dart';
@@ -68,14 +67,6 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     super.dispose();
   }
 
-  Future<void> _onRefresh() async {
-    // 跨子任务对齐（2026-12-27）：`provider/conversation_list.dart` 真实落地后，
-    // `ConversationListNotifier.refresh()` 确实存在（和这里原先的"假设+dynamic
-    // 调用+吞掉 NoSuchMethodError"的防御写法命中了同一个方法名），直接正常调用
-    // 即可，不需要再用 `dynamic` 绕过类型检查。
-    await ref.read(conversationListProvider.notifier).refresh();
-  }
-
   void _openConversation(ConversationItem item) {
     // `ConversationDetailPage.chatType` 是 `int`（反汇编原始类型，`chat-core`
     // 子任务内部再用 `ChatType.valueOf()` 转回枚举，见 conversation_detail.dart
@@ -92,6 +83,25 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     );
   }
 
+  Widget _buildTrailing(ConversationItem item) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.spaceAround,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Text(
+          Utils.millisecondsTimestampToHrMin(item.msgTime * 1000),
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+        ),
+        if (item.noNotify)
+          Icon(Icons.notifications_off,
+              size: 14, color: Colors.grey.shade400)
+        else
+          const Text(''),
+      ],
+    );
+  }
+
   Widget _buildSubtitle(ConversationItem item) {
     final bool isAt = item.isAt;
     final String content = item.lastContent;
@@ -103,7 +113,6 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
         style: const TextStyle(color: Colors.grey),
       );
     }
-    // 对应反汇编里的 "[@你]" 字符串常量：被 @ 的会话在摘要前加这个前缀并高亮。
     return RichText(
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -120,43 +129,6 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
     );
   }
 
-  Widget _buildTrailing(ConversationItem item) {
-    final int unread = item.unreadCount;
-    final bool noNotify = item.noNotify;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        Text(
-          Utils.millisecondsTimestampToHrMin(item.msgTime * 1000),
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-        const SizedBox(height: 4),
-        if (unread > 0)
-          noNotify
-              ? Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: Colors.grey,
-                    shape: BoxShape.circle,
-                  ),
-                )
-              : Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: Colors.redAccent,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    unread > 99 ? '99+' : '$unread',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final List<ConversationItem> all = ref.watch(conversationListProvider);
@@ -168,40 +140,42 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
                 .searchConversationSortList(widget.searchKeyword);
 
     if (conversations.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _onRefresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: <Widget>[
-            const SizedBox(height: 120),
-            Center(
-              child: Text(
-                widget.searchKeyword.isEmpty ? '暂无会话' : '没有找到匹配的会话',
-                style: const TextStyle(color: Colors.grey),
-              ),
-            ),
-          ],
+      return Center(
+        child: Text(
+          widget.searchKeyword.isEmpty ? '暂无会话' : '没有找到匹配的会话',
+          style: const TextStyle(color: Colors.grey),
         ),
       );
     }
 
-    return RefreshIndicator(
-      onRefresh: _onRefresh,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: conversations.length,
-        itemBuilder: (BuildContext context, int index) {
-          final ConversationItem item = conversations[index];
-          return Cell(
-            leading: ChatWidgets.buildAvatarWithSizeWidget(item.avatarUrl, 48),
-            title: item.name,
-            titleStyle: const TextStyle(fontWeight: FontWeight.w500),
-            subtitle: _buildSubtitle(item),
-            trailing: _buildTrailing(item),
-            onTap: () => _openConversation(item),
-          );
-        },
-      ),
+    return ListView.builder(
+      itemCount: conversations.length,
+      itemBuilder: (BuildContext context, int index) {
+        final ConversationItem item = conversations[index];
+        return ListTile(
+          dense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          leading: ChatWidgets.buildAvatarWidget(
+            item.avatarUrl,
+            showDot: item.unreadCount > 0,
+          ),
+          title: Text(
+            item.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          ),
+          subtitle: Container(
+            height: 18,
+            margin: const EdgeInsets.only(top: 2),
+            alignment: Alignment.bottomLeft,
+            child: _buildSubtitle(item),
+          ),
+          trailing: _buildTrailing(item),
+          onTap: () => _openConversation(item),
+        );
+      },
     );
   }
 }

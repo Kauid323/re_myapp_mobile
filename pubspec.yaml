@@ -133,5 +133,6 @@ flutter:
     - images/contacts/
     - images/dashboard/
     - images/login/
+    - assets/emoji/svg/
   # fonts:
   #   - family: MaterialIcons  # 由 Flutter SDK 自带，无需声明

@@ -653,13 +653,17 @@ class NetDio {
     );
   }
 
-  /// 停用机器人。
-  // TODO(rebuild): 同 editBotApi，proto 未定义对应 message，改用 json dio 实例 + Map 请求体，
-  // 与反汇编中使用 protobuf dio 实例的痕迹不一致，属主动决定。
-  Future<Response> stopBotApi({required String id}) {
-    return _run<Response>(
-      () => dio.post('v1/bot/stop-bot', data: {'id': id}),
-      (resp) => resp,
+  /// 停用/恢复机器人。
+  Future<ThinResponse> stopBotApi({
+    required String id,
+    bool isStop = true,
+  }) {
+    final botStopRequest = BotStopRequest()
+      ..botId = id
+      ..isStop = isStop ? Int64(1) : Int64(0);
+    return _run<ThinResponse>(
+      () => _postProto('v1/bot/stop-bot', botStopRequest.writeToBuffer()),
+      (resp) => ThinResponse.fromBuffer(_bytes(resp)),
     );
   }
 
