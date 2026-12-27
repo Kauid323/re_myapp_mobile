@@ -149,10 +149,10 @@ class _CellState extends State<Cell> {
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       // 反汇编里能看到 InkWell 的 highlightShape / containedInkWell / enableFeedback
-      // 等几个布尔/枚举字段被显式设置，具体取值无法从文本确认，这里用标准列表项常见值。
-      // InkWell 的构造函数不暴露 highlightShape（内部固定为 BoxShape.rectangle，
-      // 调用 super 时写死），这里本来想设的值和默认行为一致，直接去掉这个参数。
-      containedInkWell: true,
+      // 等几个布尔/枚举字段被显式设置，具体取值无法从文本确认。
+      // InkWell 构造函数不暴露 highlightShape（内部固定 BoxShape.rectangle）和
+      // containedInkWell（InkWell 内部固定传 true 给 InkResponse，只有 InkResponse
+      // 自己的构造函数才暴露这个参数）——这两个本来想设的值和默认行为一致，去掉。
       child: Container(
         color: widget.backgroundColor,
         padding: widget.padding ??
