@@ -135,6 +135,10 @@ class _MailListPageState extends State<MailListPage> {
                 prefixIcon: Icon(Icons.search),
                 hintText: '搜索',
                 filled: true,
+                // 堆转储 Obj!EdgeInsets@8c4581 实锤：contentPadding 是
+                // EdgeInsets.symmetric(horizontal: 10)（垂直 0），不是默认值，
+                // 之前漏加导致搜索框明显偏大。
+                contentPadding: EdgeInsets.symmetric(horizontal: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.all(Radius.circular(8)),
                   borderSide: BorderSide.none,

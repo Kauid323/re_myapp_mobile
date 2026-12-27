@@ -37,11 +37,12 @@
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
-import 'package:myapp_mobile/pages/my_home.dart' show MyHomePage;
+import 'package:myapp_mobile/pages/my_home.dart' show MyHomePage, userProvider;
 import 'package:myapp_mobile/pages/webview.dart' show WebViewCustom;
 import 'package:myapp_mobile/proto/user.pb.dart';
 import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
@@ -50,20 +51,16 @@ import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 ///
 /// 对应反汇编 `pages/dashboard/setting.dart` 的 `SettingPage`
 /// （`StatefulWidget`）。
-class SettingPage extends StatefulWidget {
+class SettingPage extends ConsumerStatefulWidget {
   const SettingPage({super.key});
 
   @override
-  State<SettingPage> createState() => _SettingPageState();
+  ConsumerState<SettingPage> createState() => _SettingPageState();
 }
 
-class _SettingPageState extends State<SettingPage> {
+class _SettingPageState extends ConsumerState<SettingPage> {
   /// 消息通知开关当前值，初始值取自 [Global.notification]。
   late bool _notificationEnabled = Global.notification;
-
-  /// 当前登录用户信息快照；对应反汇编里 `initState()` 把
-  /// `Global.userInfo` 存进的 `late User _userInfo` 字段。
-  late User _userInfo;
 
   /// 应用版本号；拉取完成前为空字符串。
   String _version = '';
@@ -73,7 +70,6 @@ class _SettingPageState extends State<SettingPage> {
   @override
   void initState() {
     super.initState();
-    _userInfo = Global.userInfo;
     _getVersion();
   }
 
@@ -163,6 +159,14 @@ class _SettingPageState extends State<SettingPage> {
 
   @override
   Widget build(BuildContext context) {
+    // 修正（2026-12-27，真实反馈）：之前 `_userInfo` 只在 initState 里读了一次
+    // `Global.userInfo` 快照——这时 `userProvider` 的异步请求多半还没跑完，
+    // `Global.userInfo` 还是登出态的空 `User()`，手机号/邮箱自然显示"未绑定"
+    // 且永远不会再刷新。这里改成 `ref.watch(userProvider)`，请求成功后这个
+    // 页面会跟着重新 build；请求还没回来之前用 `Global.userInfo` 当前值兜底
+    // 显示，避免空白。
+    final AsyncValue<User> userAsync = ref.watch(userProvider);
+    final User userInfo = userAsync.asData?.value ?? Global.userInfo;
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
@@ -182,9 +186,9 @@ class _SettingPageState extends State<SettingPage> {
           const Divider(height: 1),
           _buildInfoRow('版本号', _version),
           const SizedBox(height: 16),
-          _buildInfoRow('电话', _userInfo.phone),
+          _buildInfoRow('电话', userInfo.phone),
           const Divider(height: 1),
-          _buildInfoRow('邮箱', _userInfo.email),
+          _buildInfoRow('邮箱', userInfo.email),
           const SizedBox(height: 16),
           Container(
             color: Colors.white,

@@ -61,9 +61,7 @@ class MyApp extends StatelessWidget {
             backgroundColor: ChatColors.primaryColorValue,
             foregroundColor: Colors.white,
             elevation: 0,
-            // TODO(rebuild): 反汇编里 AppBarTheme 具体还设置了哪些字段
-            // （比如 centerTitle/systemOverlayStyle）没有能完整摊开读出来，
-            // 这里只还原了能确认的背景色/前景色，其它按 Material 默认值。
+            centerTitle: true,
           ),
           useMaterial3: false,
         ),

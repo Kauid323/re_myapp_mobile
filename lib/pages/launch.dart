@@ -38,17 +38,17 @@ class LaunchPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Size screenSize = MediaQuery.of(context).size;
     return Scaffold(
       body: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,
         children: <Widget>[
+          // Stack(fit: StackFit.expand) 已经把没有 Positioned 的子项强制撑满整个
+          // 屏幕，再给 Image.asset 显式传 height/width 纯属多余（且两套尺寸来源
+          // 一旦不一致就会布局冲突），去掉显式尺寸，只靠 BoxFit.cover 铺满裁切。
           Image.asset(
             'images/login/launch.png',
             fit: BoxFit.cover,
-            height: screenSize.height,
-            width: screenSize.width,
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 30),

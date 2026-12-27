@@ -133,8 +133,16 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _onLoginSuccess(String token) async {
     await Global.saveToken(token, remember: _remember);
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
+    // 修正（2026-12-27，真实反馈）：之前这里用 `pushReplacement` 只替换掉
+    // 登录页自己，根路由那个 `MyHomePage`（当时还停留在"未登录→LaunchPage"
+    // 的状态）仍然留在导航栈最底层没被清掉——于是登录后的主界面上面多了一层
+    // 可以 pop 的路由，顶栏凭空多出一个返回按钮，点一下就会弹出那个没刷新过
+    // 的旧实例，表现为"返回键直接退回欢迎页"。和 `setting.dart` 里退出登录
+    // 的收尾处理（`pushAndRemoveUntil` 清空整个导航栈回到 `MyHomePage`）保持
+    // 对称写法，这里也改成清空整个栈，只留这一个新的 `MyHomePage`。
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const MyHomePage()),
+      (Route<dynamic> route) => false,
     );
   }
 
@@ -337,17 +345,26 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    // 修正（2026-12-27，真实反馈 + 反汇编核实）：反汇编 `build()` 真实结构是
+    // `Scaffold(body: GestureDetector(onTap: 收起键盘, child: Container(child:
+    // SingleChildScrollView(child: _buildBody()))))`——没有 Center、没有
+    // ConstrainedBox(maxWidth)、也没有 SafeArea/Padding 包裹（整个文件搜不到
+    // 任何 Padding widget 分配）。之前加的 Center+ConstrainedBox(maxWidth:420)
+    // 是凭空加的，导致在手机上整个表单显示成"居中卡片"而不是贴边铺满，已按
+    // 证据去掉。
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: _buildBody(),
-            ),
-          ),
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: SingleChildScrollView(
+          // TODO(rebuild): 反汇编里具体每个输入框/按钮是靠自己的
+          // `Container(margin: ...)` 留边距的（每个 `_buildXxxView` 内部都有
+          // 一串 margin 各异的 Container 分配），不是靠这一层统一 Padding；
+          // 具体每处的 margin 数值反汇编常量池没能逐一摊开核对，这里先用一个
+          // 统一的 16 像素水平内边距顶上，不让输入框贴到屏幕边缘，比完全没有
+          // 边距更接近真实观感；如果后续核实到具体数值不一致，再按证据调整。
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _buildBody(),
         ),
       ),
     );
