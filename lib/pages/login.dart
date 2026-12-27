@@ -407,19 +407,31 @@ class _LoginPageState extends State<LoginPage> {
           ],
         ),
         const SizedBox(height: 8),
-        // "未注册手机验证后自动登录" 是反汇编里能直接读到的提示文案。
-        const Text(
-          '未注册手机验证后自动登录',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+        // 之前这两个元素是分开的（提示文案单独一行，"使用邮箱登录"链接挪到了
+        // 登录按钮下面），但反汇编证据明确显示它们是同一个 Row 的两个子项
+        // （mainAxisAlignment 是 start，紧贴在一起，不是分散对齐）：
+        // "未注册手机验证后自动登录" 文案 + 紧跟着一个文案是"邮箱登录"
+        // （objs.txt 里的真实字面量，不是"使用邮箱登录"）的 TextButton。
+        Row(
+          mainAxisAlignment: MainAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              '未注册手机验证后自动登录',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () {
+                setState(() => _mode = _LoginViewMode.emailLogin);
+              },
+              child: const Text('邮箱登录', style: TextStyle(fontSize: 12)),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
         _buildCheckView(),
         const SizedBox(height: 24),
         _buildLoginButton('登录', _login),
-        const SizedBox(height: 16),
-        _buildSwitchLink('使用邮箱登录', () {
-          setState(() => _mode = _LoginViewMode.emailLogin);
-        }),
       ],
     );
   }
