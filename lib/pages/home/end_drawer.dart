@@ -23,8 +23,9 @@
 //   "conversation_detail_reload"，再 `Navigator...pop()`。
 //
 // 空壳/无法还原处：
-// - 反汇编里没能找到"解散群"（DismissGroupRequest 对应）和"加入群/关注机器人"的
-//   NetDio 方法——`net/apis.dart` 里没有对应封装，这里用 TODO 标注，不假装已实现。
+// - "解散群"：1.0.12+13 新增了 `NetDio.dissmissGroupApi`（v1/group/dismiss-group），
+//   已接入 `_leaveOrDismissGroup()`。"加入群/关注机器人"仍然没有找到对应的
+//   NetDio 方法，继续用 TODO 标注，不假装已实现。
 // - "恢复机器人"在反汇编里有独立字符串，但 `net/apis.dart` 只看到 `stopBotApi`
 //   没有 `resumeBotApi`，这里同样用 TODO 标注。
 // - 头像右下角相机图标用到的图片资源 `images/dashboard/dashboard_camera.png`
@@ -230,12 +231,22 @@ class _EndDrawerState extends State<EndDrawer> {
   }
 
   Future<void> _leaveOrDismissGroup() async {
-    // TODO(rebuild): `net/apis.dart` 里没有对应"退出群"/"解散群"的 NetDio 方法
-    // （proto 里虽然有 `DismissGroupRequest`，但没有落地成 NetDio 方法），这里
-    // 只能先提示用户功能暂未开放，不假装调用了一个不存在的接口。
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('退出/解散群功能暂未对接，等待网络层补充接口')),
-    );
+    // 1.0.12+13 新增接口 `NetDio.dissmissGroupApi`（v1/group/dismiss-group），
+    // 之前反汇编里确实没有对应方法，如实标注过"暂未对接"；现在接口已经落地，
+    // 补上真正的调用。群主/普通成员走同一个接口，文案由 [_isOwner] 决定。
+    try {
+      await _net.dissmissGroupApi(groupId: widget.chatId);
+      _fireReloadEvents();
+      if (mounted) {
+        Navigator.of(context).pop(); // 关闭抽屉
+        Navigator.of(context).pop(); // 关闭会话详情页
+      }
+    } on NetException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
   }
 
   Future<void> _stopOrResumeBot(bool stop) async {

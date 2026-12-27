@@ -28,12 +28,14 @@ import 'package:provider/provider.dart' as legacy_provider;
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/check_version.dart';
+import 'package:myapp_mobile/pages/launch.dart';
 import 'package:myapp_mobile/pages/login.dart';
 import 'package:myapp_mobile/pages/home/home.dart' show HomePage;
 import 'package:myapp_mobile/pages/contacts/mail_list.dart' show MailListPage;
 import 'package:myapp_mobile/pages/recommend/recommend.dart' show RecommendPage;
 import 'package:myapp_mobile/pages/dashboard/dashboard.dart' show DashboardPage;
 import 'package:myapp_mobile/provider/home_notifier.dart' show HomeNotifier;
+import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 
 /// App 启动后的根路由页：决定进 [LoginPage] 还是主界面 [HomePage]。
 ///
@@ -110,43 +112,48 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     debugPrint('_MyHomePageState build');
     debugPrint(Global.token);
-    // 反汇编：token 为空字符串时直接返回 LoginPage。
+    // 反汇编：token 为空字符串时直接返回。
     if (Global.token.isEmpty) {
       debugPrint('未登录');
-      return const LoginPage();
+      // 1.0.12+13 新增 `pages/launch.dart`（LaunchPage，欢迎页）：反汇编里这里
+      // 原本返回的 `Instance_LoginPage` 在新版本换成了 `Instance_LaunchPage`——
+      // 未登录时先看欢迎页，用户点"加入我们"/"登录"才进 LoginPage。旧版本
+      // （1.0.4）没有这一步，直接到 LoginPage。
+      return const LaunchPage();
     }
-    // 反汇编：token 非空时拉取用户信息，再构建主界面。
-    return FutureBuilder<void>(
-      future: _loadUserInfo(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
-        if (snapshot.hasError) {
-          // token 可能已过期/失效：退出登录并回到 LoginPage。
-          return const LoginPage();
-        }
-        // ConversationListNotifier 是 riverpod StateNotifier（见
-        // provider/conversation_list.dart 的全局 conversationListProvider），
-        // main.dart 顶层的 ProviderScope 已经能覆盖到，不需要再包一层。
-        // HomeNotifier 是旧版 package:provider 的 ChangeNotifier——home.dart
-        // 内部用 `Provider.of<HomeNotifier>(context)` 读它（legacy_provider
-        // 别名），但之前这里没有任何地方用 ChangeNotifierProvider 包过它，
-        // HomePage 一旦被选中就会直接抛 ProviderNotFoundException 崩溃。
-        // 补上这一层包裹。
-        return legacy_provider.ChangeNotifierProvider<HomeNotifier>(
-          create: (_) => HomeNotifier(),
-          child: const TabbarWidget(),
-        );
-      },
+    // 反汇编：token 非空时，**不等待** `getUserInfoApi()` 返回就直接同步构建
+    // 主界面；网络请求挂一个 `.then()` 异步回调去更新 `Global.userInfo`
+    // 并启动 WebSocket 连接。之前这里用 `FutureBuilder` 等拉完用户信息才
+        // 渲染界面，这个结构在新旧两版反汇编里都没有证据支持，是凭感觉加的，
+    // 已改正为"立即显示主界面、用户信息异步补上"这个真实写法。
+    _loadUserInfoAndConnect();
+    // HomeNotifier 是旧版 package:provider 的 ChangeNotifier——home.dart
+    // 内部用 `Provider.of<HomeNotifier>(context)` 读它（legacy_provider
+    // 别名），这里补上对应的 ChangeNotifierProvider 包裹，否则 HomePage
+    // 一旦被选中就会直接抛 ProviderNotFoundException 崩溃。
+    // ConversationListNotifier 是 riverpod StateNotifier（见
+    // provider/conversation_list.dart 的全局 conversationListProvider），
+    // main.dart 顶层的 ProviderScope 已经能覆盖到，不需要再包一层。
+    return legacy_provider.ChangeNotifierProvider<HomeNotifier>(
+      create: (_) => HomeNotifier(),
+      child: const TabbarWidget(),
     );
   }
 
-  Future<void> _loadUserInfo() async {
-    final response = await NetDio.instance.getUserInfoApi();
-    Global.userInfo = response.user;
+  /// 对应反汇编里 `getUserInfoApi().then((UserInfoResponse resp) {
+  /// Global.userInfo = resp.user; Websocket2().initWebsocket(); })`。
+  ///
+  /// 这里是之前重建时漏掉的真实缺口：`WebsocketUtils().connect()`（对应
+  /// 反汇编里合并前的 `Websocket2().initWebsocket()`）这个方法本身早就按
+  /// 反汇编证据完整实现了（见 `utils/websocket.dart`），但从来没有任何地方
+  /// 真正调用过它——也就是说 WebSocket 长连接实际上从未建立，消息推送/
+  /// 已读同步等依赖 WS 的功能全部不会生效。现在补上这个调用点。
+  void _loadUserInfoAndConnect() {
+    NetDio.instance.getUserInfoApi().then((response) {
+      debugPrint('getUserInfoApi');
+      Global.userInfo = response.user;
+      WebsocketUtils().connect();
+    });
   }
 }
 

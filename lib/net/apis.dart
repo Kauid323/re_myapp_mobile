@@ -676,6 +676,21 @@ class NetDio {
     );
   }
 
+  /// 解散/退出群聊。1.0.12+13 新增接口，对应反汇编 `NetDio::dissmissGroupApi`
+  /// （方法名里的 "dissmiss" 拼写错误是反汇编符号表里确认的原始方法名，这里
+  /// 原样保留，不是我们手误）：复用 `GroupInfoRequest`（只用到它的 `groupId`
+  /// 字段）发到 `v1/group/dismiss-group`（这个路径拼写是对的），走 protobuf
+  /// 响应解析成 `ThinResponse`。群主调用时是"解散"、普通成员调用时是"退出"，
+  /// 接口本身不区分，由调用方按当前用户是否群主决定展示文案。
+  Future<ThinResponse> dissmissGroupApi({required String groupId}) {
+    final request = GroupInfoRequest()..groupId = groupId;
+    return _run<ThinResponse>(
+      () =>
+          dioProto.post('v1/group/dismiss-group', data: request.writeToBuffer()),
+      (resp) => ThinResponse.fromBuffer(_bytes(resp)),
+    );
+  }
+
   /// 获取群成员列表，对应 proto `GroupMemberListRequest`/`GroupMemberListResponse`。
   Future<GroupMemberListResponse> getGroupMemberListApi({
     required String groupId,

@@ -22,6 +22,7 @@ import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/my_home.dart';
+import 'package:myapp_mobile/pages/webview.dart';
 import 'package:myapp_mobile/utils/utils.dart';
 
 /// 登录页：邮箱密码登录 + 手机验证码登录两种方式，外加邮箱注册 / 忘记密码。
@@ -601,6 +602,16 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  /// 1.0.12+13 新增：打开新增的 `WebViewCustom` 页面展示协议网页。
+  void _openAgreementWebView({required String url, required String title}) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => WebViewCustom(url: url, title: title),
+      ),
+    );
+  }
+
   /// 协议勾选 + 记住登录状态勾选，两行。对应反汇编 `_LoginPageState::
   /// _buildCheckView`：之前的实现只有"记住登录"这一行，而且用的是默认
   /// Material `Checkbox`——反汇编里这两行用的其实是同一种自定义实现：
@@ -632,17 +643,27 @@ class _LoginPageState extends State<LoginPage> {
           children: <Widget>[
             checkIcon(_agreed, () => setState(() => _agreed = !_agreed)),
             const Text('   我已阅读并同意', style: TextStyle(fontSize: 14)),
-            // 反汇编里这两个 TextButton 的点击回调指向一个空壳闭包（AOT
-            // 优化后等价于 no-op），没能确认真实点击后打开的协议页面/链接，
-            // 这里先吞掉点击，不假装跳到一个不存在的协议详情页。
+            // 1.0.12+13 新增证据（out/asm/myapp_mobile/pages/webview.dart +
+            // 新增的 pages/login.dart 里这两个 TextButton 的点击回调）：这两个
+            // 按钮不再是空壳 no-op，点击后真的 Navigator.push 到新增的
+            // WebViewCustom 页面，url/title 都是反汇编里直接读到的字面量。
+            // 旧版本（1.0.4）这两个回调才是真·空壳（指向共享的
+            // ConversionSink::close 桩函数），当时如实标注"没有可打开的目标"
+            // 是对的，不是漏做。
             TextButton(
-              onPressed: () {},
+              onPressed: () => _openAgreementWebView(
+                url: 'https://yunhu.jwzhd.com/support/agreement',
+                title: '用户协议',
+              ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
               child: const Text('服务协议', style: TextStyle(fontSize: 14)),
             ),
             const Text('和', style: TextStyle(fontSize: 14)),
             TextButton(
-              onPressed: () {},
+              onPressed: () => _openAgreementWebView(
+                url: 'https://yunhu.jwzhd.com/support/privacy_policy',
+                title: '隐私协议',
+              ),
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
               child: const Text('隐私政策', style: TextStyle(fontSize: 14)),
             ),

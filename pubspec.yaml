@@ -85,6 +85,12 @@ dependencies:
   qiniu_sdk_base: 0.4.0
   qiniu_flutter_sdk: 0.4.0
 
+  # 1.0.12+13 新增：pages/webview.dart 反汇编证据显示用的是 WebView(initialUrl: ...)
+  # + WebView.platform = SurfaceAndroidWebView() 这种旧式 legacy API（不是 4.x 的
+  # WebViewController.loadRequest + WebViewWidget 统一 API），对应 webview_flutter
+  # 3.x 系列。3.0.4（2022-05-11，和 Flutter 3.0.0 同日发布）落在本工程的构建窗口内。
+  webview_flutter: 3.0.4
+
   # fengtwemoji: 反汇编中出现的自定义/私有表情包，pub.dev 未检索到同名公开包，
   # 很可能是云湖自己 fork 的 twemoji 资源包。本工程未内置该包，lib/ 中引用处
   # 改为占位 TODO，需要你从原 APK assets 或作者仓库补回后再启用。
