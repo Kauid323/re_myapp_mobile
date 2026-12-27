@@ -76,10 +76,11 @@
 - **置信度**：中等偏强（结构性证据明确排除 ≥2.0.16，区间内精确小版本靠占位合理性）。
 
 ### `sqflite`
-- **推断版本**：`~2.1.0`（维持原占位）
-- **依据**：`asm/sqflite`、`asm/sqflite_common` 呈现 federated + mixin 架构（`SqfliteDatabaseMixin`、`SqfliteDatabaseFactoryMixin`），对应 sqflite 2.x 系列设计。
-- **来源**：[sqflite 2.1.0 changelog](https://pub.dev/packages/sqflite/versions/2.1.0/changelog) 明确写"iOS/Android: Flutter 3.0 support"，与已知背景高度吻合。
-- **置信度**：强（changelog 直接提及 Flutter 3.0 support）。
+- **推断版本**：`2.0.3+1`（修正：原占位 2.1.0 实际要求 Dart SDK `>=2.18.0`，和本工程锁定的
+  `>=2.17.0 <2.18.0` 冲突，CI 跑 `flutter pub get` 时直接 version solving failed）。
+- **依据**：`asm/sqflite`、`asm/sqflite_common` 呈现 federated + mixin 架构（`SqfliteDatabaseMixin`、`SqfliteDatabaseFactoryMixin`），对应 sqflite 2.x 系列设计；"Flutter 3.0 support" 这条 changelog 实际始于 2.0.3 系列（2.0.3-dev.2 起 `flutter: >=3.0.0`），不是 2.1.0 独有。
+- **来源**：[sqflite pub.dev 版本历史](https://pub.dev/packages/sqflite/versions)，2.0.3+1（2022-08-06）SDK 约束 `>=2.16.0 <3.0.0`，落在窗口内。
+- **置信度**：强（有 CI 编译失败作为直接反证，不再是纯反汇编推断）。
 
 ### `path_provider`
 - **推断版本**：`~2.0.11`（维持原占位）
@@ -235,7 +236,7 @@
 | state_notifier | ^0.7.2 | 0.7.1~0.7.2+1 | 收紧 | 中等偏弱 |
 | provider | ^6.0.3 | 6.0.3 | 维持 | 强 |
 | shared_preferences | ^2.0.15 | ~2.0.15 | 维持 | 中等偏强 |
-| sqflite | ^2.1.0 | ~2.1.0 | 维持 | 强 |
+| sqflite | ^2.1.0 | 2.0.3+1 | 修正（CI 编译失败反证） | 强 |
 | path_provider | ^2.0.11 | ~2.0.11 | 维持 | 中等 |
 | device_info_plus | ^8.0.0 | ~8.0.0 | 维持 | 中等 |
 | package_info_plus | ^3.0.2 | ~3.0.2 | 维持 | 弱 |

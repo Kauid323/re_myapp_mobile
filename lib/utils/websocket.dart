@@ -50,18 +50,10 @@ class WebsocketUtils {
   /// 配置接口拿不到地址时的兜底地址（CONTRACT.md 第 2 节给出的常量）。
   static const String _fallbackWsUrl = 'wss://chat-ws-go.jwzhd.com/ws';
 
-  // 已确认：`reconnect()` 里 `Future.delayed(<Instance_Duration>, ...)` 用到的
-  // Duration 常量，反汇编里记录的常量池地址是 `Obj!Duration@8aea61`
-  // （[pp+0xdd78]，见 `utils/websocket.dart::reconnect` 0x7a7120 附近）。在堆对象
-  // 字面量转储 `objs.txt` 里按这个精确地址查到 `off_8: int(0x4c4b40)` =
-  // 5,000,000 微秒 = 5 秒，整数无余数，是可信的直接证据。
+  // reconnect() 延迟。依据：objs.txt Obj!Duration@8aea61 { off_8: 0x4c4b40 } = 5s。
   static const Duration _reconnectDelay = Duration(seconds: 5);
 
-  // 已确认：`Websocket2::startHeartbeat` 里 `Timer.periodic(...)` 用到的 Duration，
-  // 反汇编里记录的常量池地址是 `Obj!Duration@8aea71`（[pp+0xe860]，见
-  // `websocket2.dart::startHeartbeat` 0x7a77c8 附近）。按这个精确地址在
-  // `objs.txt` 里查到 `off_8: int(0x1c9c380)` = 30,000,000 微秒 = 30 秒，
-  // 恰好整数无余数，和之前按惯例猜测的取值巧合一致，现在是直接证据而非猜测。
+  // 心跳间隔。依据：objs.txt Obj!Duration@8aea71 { off_8: 0x1c9c380 } = 30s。
   static const Duration _heartbeatInterval = Duration(seconds: 30);
 
   IOWebSocketChannel? _channel;

@@ -45,7 +45,9 @@ dependencies:
 
   # 本地存储 / 设备信息
   shared_preferences: ^2.0.15
-  sqflite: 2.1.0                 # 强证据：changelog 明确 "Flutter 3.0 support"
+  sqflite: 2.0.3+1                # 修正：2.1.0 实际要求 SDK >=2.18.0，和本工程环境约束冲突，
+                                    # pub get 会直接报 version solving failed；2.0.3+1 同样带
+                                    # "Flutter 3.0 support"，且 SDK 约束落在 <2.18.0 窗口内。
   path_provider: ^2.0.11
   device_info_plus: ^8.0.0
   package_info_plus: ^3.0.2

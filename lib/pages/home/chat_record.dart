@@ -20,12 +20,9 @@ import 'package:myapp_mobile/pages/home/conversation_detail.dart';
 /// - `name`：喂进 `_interpolateSingle` 拼进一个 `Text`；
 /// - `timeText`：同样喂进 `_interpolateSingle` 拼进另一个 `Text`
 ///   （不是时间戳，是服务端已经格式化好的文本）；
-/// - `content_type`：有一次相等比较（比较指令本身走的是动态分发调用，反汇编
-///   文本里没能摊开读出具体比较目标；但已确认 `full.proto` 的 `ContentType` enum
-///   里 `CONTENT_TYPE_FILE = 4`，和堆对象字面量转储 `objs.txt` 里
-///   `Obj!ContentType@895de1` 记录的 `off_8: int(0x4), off_10:
-///   "CONTENT_TYPE_FILE"` 完全吻合，详见下方 [isFileMessage] 文档），为真时展示字面量
-///   `"[文件]"` 兜底文案，否则展示 `content` 字段本身；
+/// - `content_type`：为真时展示 `"[文件]"` 兜底文案，否则展示 `content` 字段本身；
+///   比较目标按 `full.proto` `ContentType.CONTENT_TYPE_FILE = 4` 确认（见下方
+///   [isFileMessage]）。
 /// - `content`：消息内容纯文本。
 /// - `chatId` / `chatType`：反汇编 0x6d6fc8 / 0x6d7010（以及另一处
 ///   0x6d6b10 / 0x6d6b58）两次都能看到这两个字符串字面量被读取，说明
@@ -71,19 +68,9 @@ class ChatSearchResultItem {
     );
   }
 
-  /// 对应反汇编里那次 `content_type` 相等比较：为真时展示 `"[文件]"`
-  /// 兜底文案而不是 `content` 本身。
-  ///
-  /// **已确认**（二次复核，依据堆对象字面量转储 `objs.txt`，不再是推测/旁证）：
-  /// 那次比较指令本身走的是按接收者 class id 索引的动态分发调用，反汇编文本确实
-  /// 没有直接摊开显示被比较的字面量，这部分依旧没法从文本反汇编直接反查。但
-  /// `objs.txt` 里完整转储了 `full.proto` 对应的 `ContentType` protobuf enum 全部
-  /// 6 个规范实例的字面量，其中 `Obj!ContentType@895de1` 记录的是
-  /// `off_8: int(0x4), off_10: "CONTENT_TYPE_FILE"`，和 `full.proto` 第 46 行
-  /// `CONTENT_TYPE_FILE = 4;` 的官方定义完全吻合——这是协议枚举定义本身，不是对
-  /// 某条反汇编指令目标值的间接推测。加上此前在同文件搜索类型下拉筛选器里找到的
-  /// `{"文件","4"}` 字面量旁证，两份证据一致：`content_type` 为 `4`（即
-  /// `CONTENT_TYPE_FILE`）时判定为文件类消息。
+  /// `content_type == 4`（即 `CONTENT_TYPE_FILE`）时判定为文件类消息。
+  /// 依据：`objs.txt` `Obj!ContentType@895de1 { off_8: 0x4, "CONTENT_TYPE_FILE" }`，
+  /// 对应 `full.proto` 第 46 行 `CONTENT_TYPE_FILE = 4;`。
   bool get isFileMessage =>
       contentType == 'CONTENT_TYPE_FILE' || contentType == '4';
 }
