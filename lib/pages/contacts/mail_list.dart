@@ -72,6 +72,17 @@ class _MailListPageState extends State<MailListPage> {
     try {
       final AddressBookResponse resp =
           await NetDio.instance.addressBookListApi();
+      // 同 conversation_list.dart：HTTP 200 不等于业务成功，这里补上 header.code
+      // 判断，否则 token 失效这类情况下会被当成"通讯录确实是空的"直接显示空列表。
+      if (resp.header.code != CodeStatus.CS_SUCCESS) {
+        if (!mounted) return;
+        setState(() {
+          _error = resp.header.message.isNotEmpty
+              ? resp.header.message
+              : '通讯录获取失败';
+        });
+        return;
+      }
       final List<ContactFriend> all = <ContactFriend>[];
       for (final AddressBookItem item in resp.list) {
         all.addAll(ContactGroup.fromAddressBookItem(item).list);

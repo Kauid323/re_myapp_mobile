@@ -34,6 +34,7 @@
 
 import 'dart:async';
 
+import 'package:bot_toast/bot_toast.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,6 +133,20 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
     try {
       final ConversationListResponse resp =
           await NetDio.instance.getConvertionList(hash: _hash);
+      // `_run()`/`NetException` 只检查 HTTP 状态码，不检查 protobuf 里的业务状态码
+      // `header.code`（其它几个页面，如 create_bot.dart/create_group.dart，都在
+      // 调用点自己判断了这个字段）。这里之前漏掉了同样的判断：HTTP 200 + header.code
+      // 非 CS_SUCCESS（比如 token 失效）时，`resp.conversations` 是空的，之前会被
+      // 当成"正常请求、确实没有会话"直接覆盖 state，界面上看到的就是"没有任何会话"
+      // 且没有任何报错提示——这正是用户反馈的现象，不是 accept header 的问题。
+      if (resp.header.code != CodeStatus.CS_SUCCESS) {
+        BotToast.showText(
+          text: resp.header.message.isNotEmpty
+              ? resp.header.message
+              : '会话列表获取失败',
+        );
+        return;
+      }
       _hash = resp.hash;
       final List<ConversationItem> items =
           resp.conversations.map(ConversationItem.new).toList()

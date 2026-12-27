@@ -76,6 +76,17 @@ class _ContactPageState extends State<ContactPage> {
       final FriendRequestListResponse requests =
           results[1] as FriendRequestListResponse;
 
+      // 同 mail_list.dart：HTTP 200 不代表业务成功，这里补上 header.code 判断。
+      if (addressBook.header.code != CodeStatus.CS_SUCCESS) {
+        if (!mounted) return;
+        setState(() {
+          _error = addressBook.header.message.isNotEmpty
+              ? addressBook.header.message
+              : '通讯录获取失败';
+        });
+        return;
+      }
+
       final List<ContactGroup> groups = <ContactGroup>[];
       if (requests.friendRequests.isNotEmpty) {
         groups.add(ContactGroup.fromFriendRequests(requests.friendRequests));
