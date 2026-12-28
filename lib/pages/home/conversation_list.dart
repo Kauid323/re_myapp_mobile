@@ -159,6 +159,7 @@ class _ConversationListPageState extends ConsumerState<ConversationListPage> {
           leading: ChatWidgets.buildAvatarWidget(
             item.avatarUrl,
             showDot: item.unreadCount > 0,
+            id: item.chatId,
           ),
           title: Text(
             item.name,

@@ -103,6 +103,10 @@ class _EndDrawerState extends State<EndDrawer> {
       _readHistory = resp.group.readHistory.toInt() != 0;
       if (resp.group.name.isNotEmpty) _nameController.text = resp.group.name;
     });
+    Global.setAvatarUrl(widget.chatId, resp.group.avatarUrl);
+    for (final GroupMember m in memberResp.members) {
+      Global.setAvatarUrl(m.user.userId, m.user.avatarUrl);
+    }
   }
 
   Future<void> _getUserInfo() async {
@@ -115,6 +119,7 @@ class _EndDrawerState extends State<EndDrawer> {
         _nameController.text = resp.user.nickname;
       }
     });
+    Global.setAvatarUrl(widget.chatId, resp.user.avatarUrl);
   }
 
   Future<void> _getBotInfo() async {
@@ -124,6 +129,7 @@ class _EndDrawerState extends State<EndDrawer> {
       _chatInfo = ChatInfo(bot: resp.data);
       if (resp.data.botName.isNotEmpty) _nameController.text = resp.data.botName;
     });
+    Global.setAvatarUrl(widget.chatId, resp.data.botAvatar);
     try {
       await _net.getInstructionList(botId: widget.chatId);
     } catch (_) {}
@@ -161,6 +167,7 @@ class _EndDrawerState extends State<EndDrawer> {
       } else if (_isBot) {
         await _net.editBotApi(id: widget.chatId, avatarUrl: url);
       }
+      Global.setAvatarUrl(widget.chatId, url);
       _fireReloadEvents();
       _loadChatInfo();
     } on NetException catch (e) {
@@ -303,7 +310,11 @@ class _EndDrawerState extends State<EndDrawer> {
         children: <Widget>[
           Stack(
             children: <Widget>[
-              ChatWidgets.buildAvatarWithSizeWidget(_avatarUrl, 40),
+              ChatWidgets.buildAvatarWithSizeWidget(
+                _avatarUrl,
+                40,
+                id: widget.chatId,
+              ),
               if (_isOwner)
                 InkWell(
                   customBorder: const CircleBorder(),
@@ -457,7 +468,8 @@ class _EndDrawerState extends State<EndDrawer> {
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
               leading: ChatWidgets.buildAvatarWithSizeWidget(
-                  m.user.avatarUrl, 32),
+                  m.user.avatarUrl, 32,
+                  id: m.user.userId),
               title: Text(m.user.nickname,
                   style: const TextStyle(fontSize: 13)),
               trailing: m.userLevel == 100

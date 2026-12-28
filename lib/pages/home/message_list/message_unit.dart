@@ -53,7 +53,11 @@ class MessageUnit extends StatelessWidget {
                 ),
               );
             },
-      child: ChatWidgets.buildAtAvatarWithSizeWidget(item.senderAvatarUrl, 36),
+      child: ChatWidgets.buildAtAvatarWithSizeWidget(
+        item.senderAvatarUrl,
+        36,
+        id: item.senderId,
+      ),
     );
 
     final Widget topRow = Row(

@@ -151,6 +151,9 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
       final List<ConversationItem> items =
           resp.conversations.map(ConversationItem.new).toList()
             ..sort((a, b) => b.sort.compareTo(a.sort));
+      for (final ConversationItem item in items) {
+        Global.setAvatarUrl(item.chatId, item.avatarUrl);
+      }
       state = _activeChatId == null
           ? items
           : items
@@ -202,6 +205,10 @@ class ConversationListNotifier extends StateNotifier<List<ConversationItem>> {
       return;
     }
     final ConversationItem old = state[index];
+    Global.setAvatarUrl(
+      push.sender.senderId,
+      push.sender.senderAvatarUrl,
+    );
     final bool self = push.sender.senderId == Global.userInfo.userId;
     final bool mentionSelf =
         push.content.at.contains(Global.userInfo.userId);

@@ -239,7 +239,11 @@ class _ContactGroupSectionState extends State<ContactGroupSection> {
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
                 child: Row(
                   children: <Widget>[
-                    ChatWidgets.buildAvatarWithSizeWidget(friend.avatarUrl, 32),
+                    ChatWidgets.buildAvatarWithSizeWidget(
+                      friend.avatarUrl,
+                      32,
+                      id: friend.id,
+                    ),
                     const SizedBox(width: 7),
                     Expanded(
                       child: Text(

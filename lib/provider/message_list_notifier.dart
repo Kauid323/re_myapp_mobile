@@ -357,6 +357,10 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
       parentId: push.parentId,
       senderType: push.sender.senderType,
     );
+    Global.setAvatarUrl(
+      push.sender.senderId,
+      push.sender.senderAvatarUrl,
+    );
     _appendLocal(push.chatId, item);
   }
 

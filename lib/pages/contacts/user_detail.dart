@@ -31,6 +31,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/common/widget.dart';
 import 'package:myapp_mobile/net/apis.dart';
 import 'package:myapp_mobile/pages/home/conversation_detail.dart';
@@ -93,6 +94,7 @@ class _UserDetailPageState extends State<UserDetailPage> {
           ..avatarId = user2.avatarId
           ..isVip = user2.isVip;
       });
+      Global.setAvatarUrl(user2.userId, user2.avatarUrl);
     } on NetException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -166,6 +168,7 @@ class _UserDetailPageState extends State<UserDetailPage> {
                       child: ChatWidgets.buildAvatarWithSizeWidget(
                         _user.avatarUrl,
                         84,
+                        id: _user.userId,
                       ),
                     ),
                   ],

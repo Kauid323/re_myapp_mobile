@@ -212,6 +212,7 @@ class _ChatRecordPageState extends ConsumerState<ChatRecordPage> {
               child: ChatWidgets.buildAvatarWithSizeWidget(
                 item.avatarUrl,
                 27,
+                id: item.chatId,
               ),
             ),
             const SizedBox(width: 10),

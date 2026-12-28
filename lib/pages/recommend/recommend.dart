@@ -239,7 +239,11 @@ class _RecommendPageState extends State<RecommendPage> {
         ),
         child: Row(
           children: [
-            ChatWidgets.buildAvatarWithSizeWidget(item.avatarUrl, 48),
+            ChatWidgets.buildAvatarWithSizeWidget(
+              item.avatarUrl,
+              48,
+              id: item.chatId,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

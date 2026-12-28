@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/utils/utils.dart';
 
 /// 公共头像 / 图片组件（对应反汇编 common/widget.dart）。
@@ -43,8 +44,9 @@ abstract class ChatWidgets {
     String? avatarUrl, {
     bool showDot = false,
     double size = 40,
+    String? id,
   }) {
-    final Widget avatar = _avatar(avatarUrl, size);
+    final Widget avatar = _avatarWithId(id, avatarUrl, size);
     if (!showDot) return avatar;
     return Stack(
       alignment: AlignmentDirectional.topStart,
@@ -64,16 +66,43 @@ abstract class ChatWidgets {
     );
   }
 
+  /// 按 id 取最新头像，缓存变化时自动重建；没有 id 时退回传入的 URL。
+  static Widget _avatarWithId(String? id, String? avatarUrl, double size) {
+    if (id == null || id.isEmpty) {
+      return _avatar(avatarUrl, size);
+    }
+    return ValueListenableBuilder<int>(
+      valueListenable: Global.avatarVersion,
+      builder: (BuildContext context, int _, Widget? __) {
+        return _avatar(Global.avatarUrlOf(id) ?? avatarUrl, size);
+      },
+    );
+  }
+
   /// 指定大小的头像。
-  static Widget buildAvatarWithSizeWidget(String? avatarUrl, double size) {
+  static Widget buildAvatarWithSizeWidget(
+    String? avatarUrl,
+    double size, {
+    String? id,
+  }) {
     final String url = Utils.getAvatarWithDefalut(avatarUrl);
-    return _avatar(url, size);
+    if (id == null || id.isEmpty) {
+      return _avatar(url, size);
+    }
+    return _avatarWithId(id, url, size);
   }
 
   /// 消息列表头像（左/右两侧共用）。
-  static Widget buildAtAvatarWithSizeWidget(String? avatarUrl, double size) {
+  static Widget buildAtAvatarWithSizeWidget(
+    String? avatarUrl,
+    double size, {
+    String? id,
+  }) {
     final String url = Utils.getAvatarWithDefalut(avatarUrl);
-    return _avatar(url, size);
+    if (id == null || id.isEmpty) {
+      return _avatar(url, size);
+    }
+    return _avatarWithId(id, url, size);
   }
 
   /// 消息气泡里的图片：无边框、无圆角，宽度自适应（官方 `fitWidth`）。

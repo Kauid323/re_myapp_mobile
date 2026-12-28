@@ -112,6 +112,7 @@ class _EditUserAvatarPageState extends ConsumerState<EditUserAvatarPage> {
 
       // 同步更新内存中的当前用户信息，避免有地方还在直接读 Global.userInfo。
       Global.userInfo = Global.userInfo.clone()..avatarUrl = avatarUrl;
+      Global.setAvatarUrl(Global.userInfo.userId, avatarUrl);
       BotToast.showText(text: '修改成功');
       // 1.0.12+13：改成刷新 Riverpod 的 userProvider，而不是广播 eventBus
       // 事件；"我"页头像靠 ref.watch(userProvider) 展示，refresh 一次即可。
@@ -146,6 +147,7 @@ class _EditUserAvatarPageState extends ConsumerState<EditUserAvatarPage> {
     return ChatWidgets.buildAvatarWithSizeWidget(
       Global.userInfo.avatarUrl,
       size,
+      id: Global.userInfo.userId,
     );
   }
 

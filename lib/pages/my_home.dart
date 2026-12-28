@@ -57,6 +57,7 @@ import 'package:myapp_mobile/utils/websocket.dart' show WebsocketUtils;
 final userProvider = FutureProvider<User>((ref) async {
   final UserInfoResponse response = await NetDio.instance.getUserInfoApi();
   Global.userInfo = response.user;
+  Global.setAvatarUrl(response.user.userId, response.user.avatarUrl);
   return response.user;
 });
 

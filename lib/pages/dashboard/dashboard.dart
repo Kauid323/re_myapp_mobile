@@ -163,7 +163,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 child: Container(
                   width: 64,
                   height: 64,
-                  child: ChatWidgets.buildAvatarWithSizeWidget(avatarUrl, 64),
+                  child: ChatWidgets.buildAvatarWithSizeWidget(
+                    avatarUrl,
+                    64,
+                    id: user.valueOrNull?.userId,
+                  ),
                 ),
               );
             },

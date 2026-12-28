@@ -80,6 +80,30 @@ abstract class Global {
   /// 以 `AddressBookInfo.id` 为 key 的机器人速查表，和 [bots] 同步更新。
   static Map<String, AddressBookInfo> botsMap = <String, AddressBookInfo>{};
 
+  /// 以用户/群/机器人 id 为 key 的"最新头像 URL"缓存。
+  ///
+  /// 历史消息里的 senderAvatarUrl、会话列表里的 avatarUrl 都可能停留在旧值；
+  /// 各页面统一通过这个表取最新头像，避免同一个用户 id 在不同位置显示新旧两种头像。
+  static final Map<String, String> avatarUrlMap = <String, String>{};
+
+  /// 头像缓存更新计数，头像组件监听它来刷新显示。
+  static final ValueNotifier<int> avatarVersion = ValueNotifier<int>(0);
+
+  /// 记录某个 id 的最新头像（空值忽略）。
+  static void setAvatarUrl(String? id, String? url) {
+    if (id == null || id.isEmpty || url == null || url.isEmpty) return;
+    if (avatarUrlMap[id] == url) return;
+    avatarUrlMap[id] = url;
+    avatarVersion.value++;
+  }
+
+  /// 取某个 id 已缓存的最新头像，没有则返回 null。
+  static String? avatarUrlOf(String? id) {
+    if (id == null || id.isEmpty) return null;
+    final String? url = avatarUrlMap[id];
+    return (url == null || url.isEmpty) ? null : url;
+  }
+
 
   static const String _kTokenKey = 'token';
   static const String _kTokenExpireTimeKey = 'tokenExpireTime';
@@ -191,6 +215,13 @@ abstract class Global {
           // 反汇编里没有对应分支，原样跳过。
           break;
       }
+    }
+    for (final AddressBookInfo info in <AddressBookInfo>[
+      ...friends,
+      ...groups,
+      ...bots,
+    ]) {
+      setAvatarUrl(info.id, info.avatarUrl);
     }
   }
 
