@@ -20,17 +20,28 @@ abstract class Utils {
     return const Uuid().v4().replaceAll('-', '');
   }
 
-  /// 把"秒级"时间戳格式化成 `HH:mm`。
+  /// 把"秒级"时间戳格式化成时间文本（今天 `HH:mm`，今年 `M月d日 HH:mm`，往年带年份）。
   static String timestampToHrMin(int timestampSeconds) {
     return millisecondsTimestampToHrMin(timestampSeconds * 1000);
   }
 
-  /// 把毫秒级时间戳格式化成 `HH:mm`（本地时区）。
+  /// 把毫秒级时间戳格式化成时间文本（本地时区）。
+  /// 今天 → `HH:mm`；今年 → `M月d日 HH:mm`；往年 → `yyyy年M月d日 HH:mm`。
   static String millisecondsTimestampToHrMin(int timestampMs) {
+    if (timestampMs == 0) {
+      return '';
+    }
     final DateTime dt = DateTime.fromMillisecondsSinceEpoch(timestampMs);
     final String hh = dt.hour.toString().padLeft(2, '0');
     final String mm = dt.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
+    final String hm = '$hh:$mm';
+    if (isToday(timestampMs)) {
+      return hm;
+    }
+    if (isToyear(timestampMs)) {
+      return '${dt.month}月${dt.day}日 $hm';
+    }
+    return '${dt.year}年${dt.month}月${dt.day}日 $hm';
   }
 
   /// 当前毫秒时间戳，返回 [Int64]（和 proto 里 int64 字段的 Dart 类型保持一致）。

@@ -67,6 +67,7 @@ dependencies:
   photo_view: 0.14.0              # 强证据：wantKeepAlive getter对应0.14.0 changelog
   flutter_highlighter: 0.1.1
   highlighter: 0.1.1
+  flutter_markdown: 0.6.10+2    # 反汇编含 MarkdownWidget/MarkdownStyleSheet，0.6.10+2 发布于 2022-05-31 且在 Flutter 3.0/Dart 2.17 窗口内
   # w_popup_menu: 仿 iOS 微信弹出菜单，pub.dev 公开包
   w_popup_menu: ^1.0.0
 

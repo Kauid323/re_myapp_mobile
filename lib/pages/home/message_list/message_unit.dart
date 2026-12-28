@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 import 'package:myapp_mobile/common/feng_twemoji.dart';
 import 'package:myapp_mobile/common/global.dart';
@@ -64,7 +66,7 @@ class MessageUnit extends StatelessWidget {
             padding: const EdgeInsets.only(right: 6),
             child: Text(
               Utils.millisecondsTimestampToHrMin(item.sendTime),
-              style: const TextStyle(color: Colors.grey),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ),
           if (item.senderNickname.isNotEmpty)
@@ -95,7 +97,7 @@ class MessageUnit extends StatelessWidget {
             padding: const EdgeInsets.only(left: 6),
             child: Text(
               Utils.millisecondsTimestampToHrMin(item.sendTime),
-              style: const TextStyle(color: Colors.grey),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ),
         ],
@@ -237,10 +239,20 @@ class MessageUnit extends StatelessWidget {
         );
 
       case ContentType.CONTENT_TYPE_MARKDOWN:
-        return bubble(
-          FengTwemojiText(
+        return Container(
+          margin: const EdgeInsets.only(top: 4),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFFFF),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: MyMarkdownBody(
             item.content.text,
-            style: TextStyle(color: textColor, fontSize: 15),
+            onTapLink: (String text, String? href, String title) async {
+              if (href != null && await canLaunchUrlString(href)) {
+                await launchUrlString(href);
+              }
+            },
           ),
         );
 
@@ -328,6 +340,27 @@ class MessageUnit extends StatelessWidget {
       child: FengTwemojiSelectableText(
         item.content.parent,
         style: const TextStyle(color: Color(0xFF686868), fontSize: 13),
+      ),
+    );
+  }
+}
+
+/// 对应反汇编里的 `MyMarkdownBody`：用 flutter_markdown 渲染 Markdown 文本。
+class MyMarkdownBody extends StatelessWidget {
+  const MyMarkdownBody(this.data, {Key? key, this.onTapLink}) : super(key: key);
+
+  final String data;
+  final MarkdownTapLinkCallback? onTapLink;
+
+  @override
+  Widget build(BuildContext context) {
+    return MarkdownBody(
+      data: data,
+      selectable: true,
+      onTapLink: onTapLink,
+      styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+        p: const TextStyle(color: Colors.black, fontSize: 15),
+        a: const TextStyle(color: Color(0xFF9074F4), fontSize: 15),
       ),
     );
   }
