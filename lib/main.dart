@@ -64,6 +64,16 @@ class MyApp extends StatelessWidget {
             centerTitle: true,
           ),
           useMaterial3: false,
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: <TargetPlatform, PageTransitionsBuilder>{
+              TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: CupertinoPageTransitionsBuilder(),
+            },
+          ),
         ),
         // 对应反汇编 `home: MyHomePage()`：App 启动后的根路由页，由它自己
         // 根据 `Global.token` 决定展示登录页还是主界面（见 `pages/my_home.dart`）。
