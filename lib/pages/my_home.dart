@@ -78,6 +78,7 @@ class MyHomePage extends ConsumerStatefulWidget {
 
 class _MyHomePageState extends ConsumerState<MyHomePage> with WidgetsBindingObserver {
   bool _checkingVersion = false;
+  bool _loadUserInfoRequested = false;
 
   @override
   void initState() {
@@ -89,6 +90,16 @@ class _MyHomePageState extends ConsumerState<MyHomePage> with WidgetsBindingObse
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _checkNewVersion();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    Global.appLifecycleState = state;
+    if (state == AppLifecycleState.resumed &&
+        Global.token.isNotEmpty &&
+        _loadUserInfoRequested) {
+      WebsocketUtils().ensureConnected();
+    }
   }
 
   @override
@@ -156,7 +167,12 @@ class _MyHomePageState extends ConsumerState<MyHomePage> with WidgetsBindingObse
     // 并启动 WebSocket 连接。之前这里用 `FutureBuilder` 等拉完用户信息才
         // 渲染界面，这个结构在新旧两版反汇编里都没有证据支持，是凭感觉加的，
     // 已改正为"立即显示主界面、用户信息异步补上"这个真实写法。
-    _loadUserInfoAndConnect();
+    // 反汇编里这是 `build` 里的 `.then` 写法，但本类会因为版本检查等 setState
+    // 多次 rebuild；加个标志避免重复请求用户信息/重复调用 connect。
+    if (!_loadUserInfoRequested) {
+      _loadUserInfoRequested = true;
+      _loadUserInfoAndConnect();
+    }
     // HomeNotifier 是旧版 package:provider 的 ChangeNotifier——home.dart
     // 内部用 `Provider.of<HomeNotifier>(context)` 读它（legacy_provider
     // 别名），这里补上对应的 ChangeNotifierProvider 包裹，否则 HomePage
@@ -189,6 +205,9 @@ class _MyHomePageState extends ConsumerState<MyHomePage> with WidgetsBindingObse
     ref.read(userProvider.future).then((_) {
       debugPrint('getUserInfoApi');
       WebsocketUtils().connect();
+    }).catchError((Object e) {
+      // 用户信息拉取失败时不建立 WS，下次 build 允许重试。
+      _loadUserInfoRequested = false;
     });
   }
 }

@@ -58,8 +58,8 @@ class WebsocketUtils {
 
   IOWebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
-  String? _lastAddr;
   Timer? _heartbeatTimer;
+  Timer? _reconnectTimer;
 
   void Function(dynamic raw)? _onMessage;
   void Function()? _onConnected;
@@ -96,29 +96,27 @@ class WebsocketUtils {
   /// 成功时在其 `.then()` 回调里解析出地址再 `_openConnectByAddr(addr)`，
   /// 失败时用 `.catchError()` 兜底。
   ///
-  /// TODO(rebuild): `.then()` 回调（匿名闭包 0x7a6e90）具体怎么解析
-  /// `getUrlConfigureApi()` 的返回值没能完全摊开读出来，但在同一个文件里
-  /// 能看到 `JsonCodec::decode` + "code"/"data"/"websocketUrl" 三个字符串
-  /// 字面量，和 CONTRACT.md 描述的 REST 响应风格一致，这里按
-  /// `{"code":0,"data":{"websocketUrl":"..."}}` 的形状解析；`.catchError()`
-  /// 回调（0x7a6e3c）具体做了什么没能确认，这里兜底连到
-  /// [_fallbackWsUrl]。
+  /// 解析逻辑按反汇编还原：`JsonCodec.decode(response)`，要求 `code == 2`
+  /// 且 `data["websocketUrl"]` 是非空字符串，否则用 [_fallbackWsUrl]；
+  /// 请求失败也连 [_fallbackWsUrl]。
   void openConnect() {
-    NetDio().getUrlConfigureApi().then((dynamic response) {
-      String? url;
+    NetDio().getUrlConfigureApi().then((String response) {
+      String url = _fallbackWsUrl;
       try {
-        final dynamic decoded =
-            response is String ? jsonDecode(response) : response;
-        if (decoded is Map) {
+        final dynamic decoded = jsonDecode(response);
+        if (decoded is Map && decoded['code'] == 2) {
           final dynamic data = decoded['data'];
           if (data is Map) {
-            url = data['websocketUrl'] as String?;
+            final dynamic ws = data['websocketUrl'];
+            if (ws is String && ws.isNotEmpty) {
+              url = ws;
+            }
           }
         }
       } catch (_) {
-        // TODO(rebuild): 解析失败时的具体处理方式未能从反汇编确认，先忽略。
+        // 解析失败，使用兜底地址。
       }
-      _openConnectByAddr(url ?? _fallbackWsUrl);
+      _openConnectByAddr(url);
     }).catchError((Object error) {
       _openConnectByAddr(_fallbackWsUrl);
     });
@@ -137,18 +135,24 @@ class WebsocketUtils {
   /// 经过了好几层取反/位运算，没能 100% 摊平还原，这里用一个语义等价但
   /// 更直白的写法：**只要当前已经有一个未关闭的 channel，就不重复连接**。
   void _openConnectByAddr(String addr) {
-    _lastAddr = addr;
-    final bool looksAlive = _channel != null;
-    if (looksAlive) {
+    _reconnectTimer?.cancel();
+    final IOWebSocketChannel? old = _channel;
+    if (old != null && old.closeCode == null) {
       // ignore: avoid_print
       print('由于readyState，跳过');
       _onConnected?.call();
       return;
     }
-    _channel = IOWebSocketChannel.connect(Uri.parse(addr));
+    _subscription?.cancel();
+    _channel = IOWebSocketChannel.connect(
+      Uri.parse(addr),
+      // Dart 自带的 ping/pong：长时间收不到 pong 会关闭连接并触发 onDone，
+      // 让心跳/断线重连能发现已经失效的 TCP 连接（尤其从后台切回来时）。
+      pingInterval: const Duration(seconds: 20),
+    );
     _subscription = _channel!.stream.listen(
       webSocketOnMessage,
-      onDone: () => onDone(addr),
+      onDone: onDone,
       onError: onError,
     );
     _onConnected?.call();
@@ -160,9 +164,9 @@ class WebsocketUtils {
     _onMessage?.call(raw);
   }
 
-  /// 对应反汇编 `onDone(addr)`：打印断开日志（channel 的 closeCode /
-  /// closeReason），然后 `reconnect(addr)`。
-  void onDone(String addr) {
+  /// 对应反汇编 `onDone`：打印断开日志（channel 的 closeCode /
+  /// closeReason），然后 `reconnect()`。
+  void onDone() {
     final int? closeCode = _channel?.closeCode;
     final String? closeReason = _channel?.closeReason;
     // ignore: avoid_print
@@ -170,22 +174,27 @@ class WebsocketUtils {
       '${identityHashCode(this)}, websocket断开了, closeCode: $closeCode, '
       'closeReason: $closeReason',
     );
-    reconnect(addr);
+    reconnect();
   }
 
-  /// 对应反汇编 `onError(error)`：只打日志，**没有**像 onDone 那样调用
-  /// reconnect（反汇编调用链里确认不到 onError -> reconnect 的调用）。
+  /// 对应反汇编 `onError(error)`：打日志。反汇编里没有 onError -> reconnect
+  /// 的调用，但连接出错时通常也不会再触发 onDone，这里补上重连保证能恢复。
   void onError(Object error) {
     // ignore: avoid_print
     print('error------------>$error');
+    // 连接已经不可用，交给 reconnect 统一处理（重复调度会被定时器去重）。
+    reconnect();
   }
 
-  /// 对应反汇编 `reconnect(addr)`：延迟一段时间后用同一个地址重新
-  /// `_openConnectByAddr`。
-  void reconnect(String addr) {
-    Timer(_reconnectDelay, () {
+  /// 对应反汇编 `reconnect()`：延迟 5 秒后打印 "websocket reconnect"，再
+  /// `openConnect()` 重新拉取配置地址建立连接。同一时间只保留一个重连定时器。
+  void reconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(_reconnectDelay, () {
+      // ignore: avoid_print
+      print('websocket reconnect');
       _channel = null;
-      _openConnectByAddr(addr);
+      openConnect();
     });
   }
 
@@ -202,17 +211,25 @@ class WebsocketUtils {
     final String payload = jsonEncode(request.toJson());
     final IOWebSocketChannel? channel = _channel;
     if (channel != null && channel.closeCode != null) {
-      if (_lastAddr != null) {
-        reconnect(_lastAddr!);
-      }
+      reconnect();
     }
-    channel?.sink.add(payload);
+    try {
+      channel?.sink.add(payload);
+    } catch (_) {
+      // 连接已关闭时 sink.add 可能抛异常，交给重连恢复。
+      reconnect();
+    }
   }
 
   /// 对应反汇编 `close()`：关闭当前 channel 的 sink。
   void close() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _subscription?.cancel();
-    _channel?.sink.close();
+    _subscription = null;
+    try {
+      _channel?.sink.close();
+    } catch (_) {}
     _channel = null;
   }
 
@@ -231,13 +248,15 @@ class WebsocketUtils {
       onMessage: _handleRawMessage,
       onConnected: _onAfterConnect,
     );
+    // 反汇编 `Websocket2::initWebsocket()` 在初始化连接后立刻启动心跳，
+    // 不等连接成功回调。
+    _startHeartbeat();
   }
 
-  /// 对应反汇编 `Websocket2::onAfterConnect()`：只做两件事，发登录帧、
-  /// 启动心跳。
+  /// 对应反汇编 `Websocket2::onAfterConnect()`：只发登录帧（心跳在
+  /// `initWebsocket` 里已经启动）。
   void _onAfterConnect() {
     _sendLogin();
-    _startHeartbeat();
   }
 
   /// 对应反汇编 `Websocket2::sendLogin()`。
@@ -335,5 +354,16 @@ class WebsocketUtils {
   void disconnect() {
     _destroyHeartbeat();
     close();
+  }
+
+  /// App 回到前台时调用：连接已断开或尚未建立就立即重连，否则发一次心跳。
+  void ensureConnected() {
+    final IOWebSocketChannel? channel = _channel;
+    if (channel == null || channel.closeCode != null) {
+      _channel = null;
+      openConnect();
+    } else {
+      _sendHeartbeat();
+    }
   }
 }

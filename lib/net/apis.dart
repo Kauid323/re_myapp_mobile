@@ -3,6 +3,8 @@
 // 类名/方法名、API 路径字符串、HTTP method（GET/POST）、请求使用的 Dio 实例（json / protobuf）。
 // 具体参数名/字段来源在反汇编中为寄存器与栈帧操作，无法精确还原，均按 proto 消息字段 + 方法语义重建。
 
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:fixnum/fixnum.dart';
 
@@ -801,12 +803,17 @@ class NetDio {
     );
   }
 
-  /// 获取远程配置下发（例如域名分流/开关配置）。反汇编显示走 json dio 实例 + GET。
-  // TODO(rebuild): proto 未定义对应 message，使用 Map + Response。
-  Future<Response> getUrlConfigureApi({Map<String, dynamic>? query}) {
-    return _run<Response>(
+  /// 获取远程配置下发（例如域名分流/开关配置）。反汇编显示走 json dio 实例 +
+  /// GET，返回原始响应字符串（`Future<String>`，由调用方 JSON 解码）。
+  Future<String> getUrlConfigureApi({Map<String, dynamic>? query}) {
+    return _run<String>(
       () => dio.get('v1/misc/configure-distribution', queryParameters: query),
-      (resp) => resp,
+      (resp) {
+        final dynamic data = resp.data;
+        if (data is String) return data;
+        if (data is Map) return jsonEncode(data);
+        return data?.toString() ?? '';
+      },
     );
   }
 }
