@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show TimingsCallback;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
