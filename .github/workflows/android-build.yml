@@ -52,7 +52,7 @@ jobs:
         run: flutter build apk --debug
 
       - name: Build release APK (debug-signed)
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=PERF_DIAG=true
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
