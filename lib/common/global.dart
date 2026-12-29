@@ -86,15 +86,26 @@ abstract class Global {
   /// 各页面统一通过这个表取最新头像，避免同一个用户 id 在不同位置显示新旧两种头像。
   static final Map<String, String> avatarUrlMap = <String, String>{};
 
-  /// 头像缓存更新计数，头像组件监听它来刷新显示。
-  static final ValueNotifier<int> avatarVersion = ValueNotifier<int>(0);
+  /// 按 id 拆分的头像通知器：只有某个 id 的头像变了才通知订阅了它的头像组件。
+  /// 之前用一个全局计数，任何头像变化都会重建所有页面上的所有头像组件，
+  /// 进出会话/群成员页时会重复重建整屏内容，造成明显卡顿。
+  static final Map<String, ValueNotifier<String?>> _avatarNotifiers =
+      <String, ValueNotifier<String?>>{};
+
+  /// 取某个 id 的头像通知器（没有订阅者前不创建，节省内存）。
+  static ValueNotifier<String?> avatarNotifierOf(String id) {
+    return _avatarNotifiers.putIfAbsent(
+      id,
+      () => ValueNotifier<String?>(avatarUrlMap[id]),
+    );
+  }
 
   /// 记录某个 id 的最新头像（空值忽略）。
   static void setAvatarUrl(String? id, String? url) {
     if (id == null || id.isEmpty || url == null || url.isEmpty) return;
     if (avatarUrlMap[id] == url) return;
     avatarUrlMap[id] = url;
-    avatarVersion.value++;
+    _avatarNotifiers[id]?.value = url;
   }
 
   /// 取某个 id 已缓存的最新头像，没有则返回 null。

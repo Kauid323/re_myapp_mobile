@@ -6,6 +6,7 @@ import 'package:myapp_mobile/models/message.dart';
 import 'package:myapp_mobile/pages/home/InputMessageView.dart' show ReplyToMessageEvent;
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/provider/message_list_notifier.dart';
+import 'package:myapp_mobile/utils/transition.dart';
 
 import 'message_unit.dart';
 
@@ -69,6 +70,7 @@ class MessageListPage extends ConsumerStatefulWidget {
 
 class _MessageListPageState extends ConsumerState<MessageListPage> {
   final ScrollController _scrollController = ScrollController();
+  VoidCallback? _cancelHistoryWait;
 
   @override
   void initState() {
@@ -83,7 +85,24 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
       () => ref.read(messageListProvider.notifier).openChat(
             widget.chatId,
             widget.chatType,
+            loadRemote: false,
           ),
+    );
+    // 首次历史消息等转场动画结束后再拉，避免动画期间做网络/解码/整列表重建。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _cancelHistoryWait = runAfterRouteTransition(context, _loadHistory);
+    });
+  }
+
+  /// 拉取当前会话最新一页历史（仅在仍是本页面会话时）。
+  void _loadHistory() {
+    if (!mounted) return;
+    final MessageListNotifier notifier = ref.read(messageListProvider.notifier);
+    if (notifier.currentChatId != widget.chatId) return;
+    notifier.loadHistory(
+      chatId: widget.chatId,
+      chatType: widget.chatType,
     );
   }
 
@@ -94,6 +113,7 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
     // 因为调用方通常是每个会话单独 push 一个新的 ConversationDetailPage），
     // 也要重新切换当前会话，避免还停留在旧会话的消息列表上。
     if (oldWidget.chatId != widget.chatId) {
+      _cancelHistoryWait?.call();
       ref.read(messageListProvider.notifier).openChat(
             widget.chatId,
             widget.chatType,
@@ -103,6 +123,7 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
 
   @override
   void dispose() {
+    _cancelHistoryWait?.call();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -165,16 +186,18 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
               // “最底部”，也就是最新一条消息；而 [messages] 本身是按时间
               // 正序排列（旧的在前、新的在后），所以这里要从后往前取。
               final MessageItem item = messages[messages.length - 1 - index];
-              return MessageUnit(
+              return RepaintBoundary(
                 key: ValueKey<String>(
                   item.msgId.isNotEmpty
                       ? item.msgId
                       : '${item.sendTime}_${item.senderId}',
                 ),
-                item: item,
-                onResend: _handleResend,
-                onReply: _handleReply,
-                onForward: _handleForward,
+                child: MessageUnit(
+                  item: item,
+                  onResend: _handleResend,
+                  onReply: _handleReply,
+                  onForward: _handleForward,
+                ),
               );
             },
           );

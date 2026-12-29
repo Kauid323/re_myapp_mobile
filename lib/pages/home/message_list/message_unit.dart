@@ -252,11 +252,7 @@ class MessageUnit extends StatelessWidget {
           ),
           child: MyMarkdownBody(
             item.content.text,
-            onTapLink: (String text, String? href, String title) async {
-              if (href != null && await canLaunchUrlString(href)) {
-                await launchUrlString(href);
-              }
-            },
+            onTapLink: _openMarkdownLink,
           ),
         );
 
@@ -349,23 +345,62 @@ class MessageUnit extends StatelessWidget {
   }
 }
 
+Future<void> _openMarkdownLink(
+  String text,
+  String? href,
+  String title,
+) async {
+  if (href != null && await canLaunchUrlString(href)) {
+    await launchUrlString(href);
+  }
+}
+
 /// 对应反汇编里的 `MyMarkdownBody`：用 flutter_markdown 渲染 Markdown 文本。
-class MyMarkdownBody extends StatelessWidget {
+///
+/// 缓存解析后的 [MarkdownBody]：Markdown 解析和样式表构建都比较贵，父级重建
+/// （例如发送状态变化）时不应该重复解析同一条消息。
+class MyMarkdownBody extends StatefulWidget {
   const MyMarkdownBody(this.data, {Key? key, this.onTapLink}) : super(key: key);
 
   final String data;
   final MarkdownTapLinkCallback? onTapLink;
 
   @override
+  State<MyMarkdownBody> createState() => _MyMarkdownBodyState();
+}
+
+class _MyMarkdownBodyState extends State<MyMarkdownBody> {
+  Widget? _body;
+
+  @override
+  void didUpdateWidget(covariant MyMarkdownBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data) {
+      _body = null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 主题变化时样式表需要重建。
+    _body = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MarkdownBody(
-      data: data,
+    final Widget? cached = _body;
+    if (cached != null) return cached;
+    final Widget body = MarkdownBody(
+      data: widget.data,
       selectable: true,
-      onTapLink: onTapLink,
+      onTapLink: widget.onTapLink,
       styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
         p: const TextStyle(color: Colors.black, fontSize: 15),
         a: const TextStyle(color: Color(0xFF9074F4), fontSize: 15),
       ),
     );
+    _body = body;
+    return body;
   }
 }

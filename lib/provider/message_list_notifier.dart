@@ -144,7 +144,11 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
   /// 否则直接走首次拉取历史。
   ///
   /// 对应反汇编里的 `getMessageByChatId`（首次进入某个会话拉历史）。
-  Future<void> openChat(String chatId, ChatType chatType) async {
+  Future<void> openChat(
+    String chatId,
+    ChatType chatType, {
+    bool loadRemote = true,
+  }) async {
     _currentChatId = chatId;
     _currentChatType = chatType;
     hasMore = true;
@@ -154,6 +158,9 @@ class MessageListNotifier extends StateNotifier<List<MessageItem>> {
     } else {
       state = const <MessageItem>[];
     }
+    // 页面转场动画期间只切缓存，网络历史等动画结束后再由页面调用 loadHistory，
+    // 避免转场掉帧。
+    if (!loadRemote) return;
     await loadHistory(chatId: chatId, chatType: chatType);
   }
 

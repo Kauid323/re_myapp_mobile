@@ -12,6 +12,7 @@ import 'package:myapp_mobile/proto/bot.pb.dart';
 import 'package:myapp_mobile/proto/common/common.pbenum.dart';
 import 'package:myapp_mobile/proto/group.pb.dart';
 import 'package:myapp_mobile/provider/conversation_list.dart';
+import 'package:myapp_mobile/utils/transition.dart';
 
 /// 会话详情页：单聊 / 群聊 / Bot 会话的聊天界面。
 ///
@@ -156,24 +157,37 @@ class _ConversationDetailPageState
   ConversationListNotifier? _conversationList;
 
   /// 群成员数 / 机器人关注者数。1.0.12+13 新增，见类文档「1.0.12+13 新增」一节。
-  int _headcount = 0;
+  ///
+  /// 用 ValueNotifier 只刷新标题：人数返回时如果整页 setState，会把消息列表和
+  /// 输入栏一起重建一遍（进入群聊后容易掉帧）。
+  final ValueNotifier<int> _headcount = ValueNotifier<int>(0);
+
+  VoidCallback? _cancelTransitionWait;
 
   @override
   void initState() {
     super.initState();
     _conversationList = ref.read(conversationListProvider.notifier);
+    // 标记已读（会刷新会话列表/重排）和拉取人数都是重活，等进入动画结束后再做，
+    // 避免转场期间整屏重建掉帧。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _conversationList?.enterChat(widget.chatId);
+      if (!mounted) return;
+      _cancelTransitionWait = runAfterRouteTransition(context, () {
+        if (!mounted) return;
+        _conversationList?.enterChat(widget.chatId);
+        // 新增：fire-and-forget，不 await（和反汇编 initState 不是 async 一致）。
+        getCurrentChatInfo();
+      });
     });
-    // 新增：fire-and-forget，不 await（和反汇编 initState 不是 async 一致）。
-    getCurrentChatInfo();
     _transSub = Global.eventBus.on<TransEvent>().listen(_onTransEvent);
   }
 
   @override
   void dispose() {
+    _cancelTransitionWait?.call();
     _conversationList?.leaveChat(widget.chatId);
     _transSub?.cancel();
+    _headcount.dispose();
     super.dispose();
   }
 
@@ -193,9 +207,9 @@ class _ConversationDetailPageState
       final GroupInfoResponse resp =
           await NetDio.instance.getGroupInfoApi(groupId: widget.chatId);
       if (!mounted) return;
-      // TODO(rebuild): 反汇编原文里这一步只存字段、没有调用 setState()，见类
-      // 文档「1.0.12+13 新增」末尾的 TODO 说明，这里主动加了 setState()。
-      setState(() => _headcount = resp.group.headcount.toInt());
+      // TODO(rebuild): 反汇编原文里这一步只存字段、没有触发 UI 刷新，见类
+      // 文档「1.0.12+13 新增」末尾的 TODO 说明，这里主动用 ValueNotifier 刷新标题。
+      _headcount.value = resp.group.headcount.toInt();
     } catch (_) {
       // TODO(rebuild): 反汇编里这条路径的异常处理是标准的 async 错误传播
       // （ReThrow），没有特别的业务兜底；这里吞掉异常只是避免页面崩掉，人数
@@ -209,7 +223,7 @@ class _ConversationDetailPageState
       final BotInfoResponse resp =
           await NetDio.instance.getBotInfo(id: widget.chatId);
       if (!mounted) return;
-      setState(() => _headcount = resp.data.headcount.toInt());
+      _headcount.value = resp.data.headcount.toInt();
     } catch (_) {
       // TODO(rebuild): 同 getGroupInfo() 的说明。
     }
@@ -299,19 +313,23 @@ class _ConversationDetailPageState
         (widget.title != null && widget.title!.isNotEmpty)
             ? widget.title!
             : widget.chatId;
-    // 对应反汇编 build() 里新增的标题拼接逻辑，见类文档「1.0.12+13 新增」。
-    final String displayTitle =
-        (_chatType == ChatType.CT_GROUP || _chatType == ChatType.CT_BOT)
-            ? '$name($_headcount)'
-            : name;
-
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: _onBackPressed,
         ),
-        title: Text(displayTitle, overflow: TextOverflow.ellipsis),
+        // 对应反汇编 build() 里新增的标题拼接逻辑，见类文档「1.0.12+13 新增」。
+        title: ValueListenableBuilder<int>(
+          valueListenable: _headcount,
+          builder: (BuildContext context, int headcount, Widget? _) {
+            final String displayTitle = (_chatType == ChatType.CT_GROUP ||
+                    _chatType == ChatType.CT_BOT)
+                ? '$name($headcount)'
+                : name;
+            return Text(displayTitle, overflow: TextOverflow.ellipsis);
+          },
+        ),
         actions: <Widget>[
           IconButton(
             icon: const Icon(Icons.more_vert),

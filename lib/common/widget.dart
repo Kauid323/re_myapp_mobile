@@ -14,11 +14,16 @@ abstract class ChatWidgets {
     final String url = (avatarUrl == null || avatarUrl.isEmpty)
         ? 'https://chat-img.jwznb.com/FpUbWjatCCCAaU-MYq0xCzhbD1B0'
         : avatarUrl;
+    // 按显示尺寸解码，避免把 640px 的原图整张解码进内存（进出页面时更省、更稳）。
+    final int cacheSize =
+        (size * WidgetsBinding.instance.window.devicePixelRatio).ceil();
     return CachedNetworkImage(
       imageUrl: url,
       width: size,
       height: size,
       fit: BoxFit.cover,
+      memCacheWidth: cacheSize,
+      memCacheHeight: cacheSize,
       httpHeaders: _imageHeaders,
       errorWidget: (BuildContext context, String url, dynamic error) =>
           Container(
@@ -71,10 +76,10 @@ abstract class ChatWidgets {
     if (id == null || id.isEmpty) {
       return _avatar(avatarUrl, size);
     }
-    return ValueListenableBuilder<int>(
-      valueListenable: Global.avatarVersion,
-      builder: (BuildContext context, int _, Widget? __) {
-        return _avatar(Global.avatarUrlOf(id) ?? avatarUrl, size);
+    return ValueListenableBuilder<String?>(
+      valueListenable: Global.avatarNotifierOf(id),
+      builder: (BuildContext context, String? cached, Widget? _) {
+        return _avatar(cached ?? avatarUrl, size);
       },
     );
   }
@@ -112,9 +117,13 @@ abstract class ChatWidgets {
     double? width,
   }) {
     if (imageUrl.isEmpty) return Container();
+    final int cacheWidth =
+        ((width ?? 200) * WidgetsBinding.instance.window.devicePixelRatio)
+            .ceil();
     final Widget image = CachedNetworkImage(
       imageUrl: imageUrl,
       fit: BoxFit.fitWidth,
+      memCacheWidth: cacheWidth,
       httpHeaders: _imageHeaders,
       errorWidget: (BuildContext context, String url, dynamic error) =>
           const SizedBox(

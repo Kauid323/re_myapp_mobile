@@ -134,6 +134,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       (int sum, ConversationItem item) => sum + item.unreadCount,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final HomeNotifier homeNotifier =
           legacy_provider.Provider.of<HomeNotifier>(context, listen: false);
       if (homeNotifier.totalUnreadCount != totalUnread) {
