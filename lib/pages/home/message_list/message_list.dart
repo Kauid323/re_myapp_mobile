@@ -186,18 +186,18 @@ class _MessageListPageState extends ConsumerState<MessageListPage> {
               // “最底部”，也就是最新一条消息；而 [messages] 本身是按时间
               // 正序排列（旧的在前、新的在后），所以这里要从后往前取。
               final MessageItem item = messages[messages.length - 1 - index];
-              return RepaintBoundary(
+              // ListView.builder 默认已经给每个 item 加了 RepaintBoundary，
+              // 这里不用再包一层。
+              return MessageUnit(
                 key: ValueKey<String>(
                   item.msgId.isNotEmpty
                       ? item.msgId
                       : '${item.sendTime}_${item.senderId}',
                 ),
-                child: MessageUnit(
-                  item: item,
-                  onResend: _handleResend,
-                  onReply: _handleReply,
-                  onForward: _handleForward,
-                ),
+                item: item,
+                onResend: _handleResend,
+                onReply: _handleReply,
+                onForward: _handleForward,
               );
             },
           );

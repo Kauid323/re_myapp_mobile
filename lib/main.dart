@@ -66,12 +66,12 @@ class MyApp extends StatelessWidget {
           useMaterial3: false,
           pageTransitionsTheme: const PageTransitionsTheme(
             builders: <TargetPlatform, PageTransitionsBuilder>{
-              TargetPlatform.android: SlidePageTransitionsBuilder(),
+              TargetPlatform.android: CupertinoPageTransitionsBuilder(),
               TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
               TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-              TargetPlatform.linux: SlidePageTransitionsBuilder(),
-              TargetPlatform.windows: SlidePageTransitionsBuilder(),
-              TargetPlatform.fuchsia: SlidePageTransitionsBuilder(),
+              TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: CupertinoPageTransitionsBuilder(),
             },
           ),
         ),
@@ -80,34 +80,5 @@ class MyApp extends StatelessWidget {
         home: const MyHomePage(),
       ),
     );
-  }
-}
-
-/// 轻量版 iOS 式横滑转场：只保留从右滑入/滑出的位移动画。
-///
-/// 系统自带的 [CupertinoPageTransitionsBuilder] 会在每一帧额外绘制左侧边缘
-/// 阴影（`_CupertinoEdgeShadowPainter`）并挂一层左侧边缘手势识别器，在 Android
-/// 上进出页面时容易掉帧；这里保留相同的横滑观感，去掉阴影/视差/手势层。
-/// iOS/macOS 仍用原生 Cupertino 转场以保留侧滑返回。
-class SlidePageTransitionsBuilder extends PageTransitionsBuilder {
-  const SlidePageTransitionsBuilder();
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    // 用 Animatable.drive 而不是 CurvedAnimation：buildTransitions 每帧都会被
-    // 重新调用，CurvedAnimation 构造时会往父动画挂状态监听且需要手动 dispose。
-    final Animation<Offset> position = animation.drive(
-      Tween<Offset>(
-        begin: const Offset(1.0, 0.0),
-        end: Offset.zero,
-      ).chain(CurveTween(curve: Curves.easeOutCubic)),
-    );
-    return SlideTransition(position: position, child: child);
   }
 }
