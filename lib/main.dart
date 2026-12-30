@@ -24,7 +24,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/pages/my_home.dart';
-import 'package:myapp_mobile/utils/perf_diag.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,18 +49,12 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final TransitionBuilder toastBuilder = BotToastInit();
     return ProviderScope(
       child: MaterialApp(
         title: '云湖',
         debugShowCheckedModeBanner: false,
         navigatorObservers: <NavigatorObserver>[BotToastNavigatorObserver()],
-        builder: (BuildContext context, Widget? child) {
-          final Widget wrapped =
-              toastBuilder(context, child ?? const SizedBox.shrink());
-          if (!kEnablePerfDiag) return wrapped;
-          return PerfDiagOverlay(child: wrapped);
-        },
+        builder: BotToastInit(),
         theme: ThemeData(
           primarySwatch: ChatColors.primaryColor,
           appBarTheme: AppBarTheme(
