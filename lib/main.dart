@@ -24,9 +24,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:myapp_mobile/common/constants_colors.dart';
 import 'package:myapp_mobile/common/global.dart';
 import 'package:myapp_mobile/pages/my_home.dart';
+import 'package:myapp_mobile/utils/tls_roots.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installLegacyAndroidRoots();
   // 对应反汇编 `Global::init` 调用——这是一个真实存在、已经在
   // `lib/common/global.dart` 落地的异步初始化（加载 SharedPreferences 里的
   // token/用户信息等），main() 里必须 await 完它再 runApp，否则 Global.token
